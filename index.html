@@ -52,6 +52,11 @@
   .item .m { font-size:11.5px; opacity:.6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .item > div { min-width:0; }
   #toggleSide { display:none; }
+  /* Kleiner Menü-Knopf am Handy, wenn das Menü eingeklappt ist */
+  #menuPill { display:none; position:fixed; top:12px; left:12px; z-index:7; align-items:center; gap:8px; max-width:calc(100% - 24px);
+    background:#fff2bf; color:#1d2230; border:none; border-radius:999px; padding:10px 16px; font-weight:650; font-size:15px;
+    box-shadow:0 3px 12px rgba(0,0,0,.35); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #menuPill:hover { background:#fff2bf; }
   .heart { background:none; border:none; padding:4px 6px; font-size:20px; line-height:1; color:#8a93a6; flex:none; }
   .heart:hover { background:none; transform:scale(1.15); }
   .heart.on { color:#ff5a7a; }
@@ -105,7 +110,8 @@
   #loadBar { height:3px; background:var(--acc); width:0; transition:width .3s; position:fixed; top:0; left:0; z-index:20; }
   @media (max-width:700px) {
     #side { max-height:46%; }
-    #side.collapsed #list, #side.collapsed #listTitle, #side.collapsed .row { display:none; }
+    #side.mini { display:none; }
+    #menuPill.show { display:flex; }
     #player { bottom:22px; }
     #toggleSide { display:inline-block; float:right; padding:3px 9px; }
     #vol { display:none; }
@@ -126,9 +132,10 @@
 <div id="cross"><i class="arr" style="--r:0deg"><svg viewBox="0 0 20 30" width="20" height="30"><path d="M10 29 L1 15 H6.5 V1 H13.5 V15 H19 Z" fill="#ff3b30" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></i><i class="arr" style="--r:120deg"><svg viewBox="0 0 20 30" width="20" height="30"><path d="M10 29 L1 15 H6.5 V1 H13.5 V15 H19 Z" fill="#ff3b30" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></i><i class="arr" style="--r:240deg"><svg viewBox="0 0 20 30" width="20" height="30"><path d="M10 29 L1 15 H6.5 V1 H13.5 V15 H19 Z" fill="#ff3b30" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></i></div>
 <button id="modeBtn" title="Nachtansicht">🌙</button>
 
+<button id="menuPill">☰ Menü</button>
 <div id="side" class="panel">
   <header>
-    <button id="toggleSide" title="Liste ein-/ausklappen">☰</button>
+    <button id="toggleSide" title="Menü einklappen">✕</button>
     <h1>📻 Radio-Globus</h1>
     <div id="tagline">Alle Radiosender in einer App – von Thomas</div>
     <div id="count">Lade Sender …</div>
@@ -364,7 +371,9 @@
     });
   }
 
-  function updateCount(loading) {
+  let loading = true;
+  function updateCount() {
+    if (!stations.length) { $('count').textContent = 'Lade Sender …'; return; }
     const n = active.length.toLocaleString('de-DE');
     const parts = [];
     if (genre >= 0) parts.push(GENRES[genre][0]);
@@ -372,15 +381,21 @@
     $('count').textContent = (parts.length ? `${n} Sender · ${parts.join(' · ')}` : `${n} Sender weltweit`) + (loading ? ' … lädt weiter' : '');
   }
 
-  async function getJSON(path) {
+  async function getJSON(path, timeoutMs = 20000) {
     const order = api ? [api, ...SERVERS.filter(s => s !== api)] : SERVERS.slice().sort(() => Math.random() - .5);
     let lastErr;
     for (const s of order) {
       try {
-        const r = await fetch(s + path, { headers: { 'Accept': 'application/json' } });
-        if (!r.ok) throw new Error(r.status);
-        api = s;
-        return await r.json();
+        // Zeitlimit: hängt ein Server, wird der nächste probiert
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), timeoutMs);
+        try {
+          const r = await fetch(s + path, { headers: { 'Accept': 'application/json' }, signal: ctl.signal });
+          if (!r.ok) throw new Error(r.status);
+          const data = await r.json();
+          api = s;
+          return data;
+        } finally { clearTimeout(t); }
       } catch (e) { lastErr = e; }
     }
     throw lastErr;
@@ -411,24 +426,30 @@
 
   async function loadAll() {
     const bar = $('loadBar');
-    for (let off = 0; off < MAX; off += PAGE) {
-      bar.style.width = (10 + 90 * off / MAX) + '%';
+    // Erst die 1.500 beliebtesten Sender (schnell, auch im Mobilfunk), dann den Rest in Paketen
+    const pages = [[0, 1500, 12000]];
+    for (let off = 1500; off < MAX; off += 5000) pages.push([off, 5000, 30000]);
+    let failed = false;
+    for (const [off, lim, tmo] of pages) {
+      bar.style.width = (8 + 92 * off / MAX) + '%';
       let raw;
       try {
-        raw = await getJSON(`/json/stations/search?has_geo_info=true&hidebroken=true&order=clickcount&reverse=true&limit=${PAGE}&offset=${off}`);
-      } catch (e) {
-        if (!stations.length) $('count').textContent = 'Senderliste konnte nicht geladen werden – bitte Internetverbindung prüfen und neu laden.';
-        break;
-      }
+        raw = await getJSON(`/json/stations/search?has_geo_info=true&hidebroken=true&order=clickcount&reverse=true&limit=${lim}&offset=${off}`, tmo);
+      } catch (e) { failed = true; break; }
       addStations(raw);
       applyGenre();
       updatePoints();
-      updateCount(raw.length === PAGE);
-      if (raw.length < PAGE) break;
+      loading = raw.length === lim;
+      updateCount();
+      if (raw.length < lim) break;
     }
+    loading = false;
     bar.style.width = '100%';
     setTimeout(() => bar.style.opacity = 0, 400);
-    updateCount();
+    if (failed && !stations.length) {
+      $('count').innerHTML = 'Senderliste konnte nicht geladen werden. <button id="retryBtn">Nochmal versuchen</button>';
+      $('retryBtn').onclick = () => { bar.style.opacity = 1; $('count').textContent = 'Lade Sender …'; loadAll(); };
+    } else updateCount();
   }
 
   // ---------- Globus ----------
@@ -475,7 +496,7 @@
         blank = max - min < 30;
       } catch (e) {}
       if (blank) return tryTiles(cands.slice(1), fallback, done);
-      globe.globeImageUrl(null).globeTileEngineClearCache().globeTileEngineUrl(fn); done && done(fn);
+      globe.globeImageUrl(null); globe.globeTileEngineClearCache(); globe.globeTileEngineUrl(fn); done && done(fn);
     };
     img.onerror = () => tryTiles(cands.slice(1), fallback, done);
     img.src = fn(1, 0, 1);
@@ -512,7 +533,9 @@
       const cities = geo.features.map(f => {
         const p = f.properties || {}, c = f.geometry && f.geometry.coordinates;
         const pop = +(p.POP_MAX || p.pop_max || 0);
-        return c && { name: p.NAME_DE || p.name_de || p.NAME || p.name, lat: c[1], lng: c[0], big: pop > 5e6 };
+        const de = p.NAME_DE || p.name_de;
+        const name = de && !/[?\uFFFD]/.test(de) ? de : (p.NAME || p.name);
+        return c && { name, lat: c[1], lng: c[0], big: pop > 5e6 };
       }).filter(c => c && c.name);
       globe.labelsData(cities);
     }).catch(() => {});
@@ -581,7 +604,7 @@
   }
 
   audio.addEventListener('playing', () => { searchOff(); setStatus('● Live'); $('playBtn').textContent = '❚❚'; tryIdx = 0; });
-  audio.addEventListener('waiting', () => setStatus('Puffern …'));
+  audio.addEventListener('waiting', () => { if (current) setStatus('Puffern …'); });
   audio.addEventListener('pause', () => { $('playBtn').textContent = '▶'; if (current) setStatus('Pausiert'); });
   audio.addEventListener('error', () => {
     if (!current || !audio.src) return;
@@ -939,12 +962,46 @@
     }, 200);
   });
 
-  $('toggleSide').onclick = () => $('side').classList.toggle('collapsed');
+  // ---------- Menü am Handy automatisch einklappen ----------
+  const isPhone = () => matchMedia('(max-width:700px)').matches;
+  let hideTimer;
+  function pillText() {
+    const bits = [];
+    if (genre >= 0) bits.push('🎵 ' + GENRES[genre][0]);
+    if (lang) bits.push('🗣️ ' + langName(lang));
+    $('menuPill').textContent = '☰ Menü' + (bits.length ? ' · ' + bits.join(' · ') : ' · Musik, Sprache, Wecker');
+  }
+  function hideMenu() {
+    clearTimeout(hideTimer);
+    if (!isPhone()) return;
+    if (document.activeElement === $('search') && $('search').value) return; // beim Suchen offen lassen
+    pillText();
+    $('side').classList.add('mini');
+    $('menuPill').classList.add('show');
+  }
+  function showMenu() {
+    $('side').classList.remove('mini');
+    $('menuPill').classList.remove('show');
+    scheduleHide(3000);
+  }
+  function scheduleHide(ms) { clearTimeout(hideTimer); if (isPhone()) hideTimer = setTimeout(hideMenu, ms); }
+  $('menuPill').onclick = showMenu;
+  $('toggleSide').onclick = hideMenu;
+  // Wer im Menü etwas tippt oder sucht, bekommt mehr Zeit
+  ['pointerdown', 'input', 'focusin', 'scroll'].forEach(ev => $('side').addEventListener(ev, () => scheduleHide(6000), { passive: true, capture: true }));
+  // Antippen des Globus klappt das Menü sofort ein
+  $('globe').addEventListener('pointerdown', () => { if (isPhone()) hideMenu(); }, { passive: true });
+  // Nach Auswahl in den Fenstern (Musik, Sprache, Wecker): kurz zeigen, dann einklappen
+  ['genreModal', 'langModal', 'clockModal'].forEach(id => new MutationObserver(() => {
+    if (!$(id).classList.contains('open')) scheduleHide(3000); else clearTimeout(hideTimer);
+  }).observe($(id), { attributes: true, attributeFilter: ['class'] }));
+  scheduleHide(3000);
 
   // ---------- Start ----------
   $('startBtn').onclick = () => {
     started = true;
     $('start').remove();
+    scheduleHide(3000);
     if (alarm) keepAwake(true);
     // Audio-Freigabe durch Nutzerklick (Browser-Autoplay-Regeln)
     audio.play().catch(() => {});
