@@ -74,6 +74,7 @@
   #wake button { font-size:18px; padding:14px 22px; border-radius:14px; margin:6px; border:none; }
   #wakeStop { background:#1d2230; color:#fff; }
   #wakeSnooze { background:#fff; color:#1d2230; }
+  #clockTop.on { background:#fff2bf; color:#2a2410; }
   #favBtn.on { background:#ffd6e0; color:#2a1720; }
   /* Genres: zwei Reihen, seitlich wischbar, Pastellfarben im Wechsel */
   #genres { flex:none; padding:2px 14px 10px; }
@@ -106,7 +107,7 @@
     #side header { padding:10px 12px 6px; }
     #side h1 { font-size:16px; }
     #search { margin-top:8px; padding:8px 10px; }
-    .row { margin-top:6px; flex-wrap:nowrap; }
+    .row { margin-top:6px; flex-wrap:wrap; }
     .row button { padding:6px 9px; font-size:13.5px; white-space:nowrap; }
     #player { bottom:24px; }
     #attr { white-space:nowrap; }
@@ -132,6 +133,7 @@
     <div class="row">
       <button id="randomBtn">🎲 Zufall</button>
       <button id="favBtn">❤️ Favoriten</button>
+      <button id="clockTop">⏰ Wecker &amp; Timer</button>
       <button id="spinBtn">🌍 Drehen</button>
     </div>
   </header>
@@ -428,6 +430,8 @@
     (x, y, l) => `${GIBS}BlueMarble_ShadedRelief_Bathymetry/default/default/GoogleMapsCompatible_Level8/${l}/${y}/${x}.jpeg`,
     (x, y, l) => `${GIBS}BlueMarble_NextGeneration/default/GoogleMapsCompatible_Level8/${l}/${y}/${x}.jpeg`,
     (x, y, l) => `${GIBS}BlueMarble_NextGeneration/default/default/GoogleMapsCompatible_Level8/${l}/${y}/${x}.jpeg`,
+    (x, y, l) => `${GIBS}BlueMarble_NextGeneration/default/2004-08-01/GoogleMapsCompatible_Level8/${l}/${y}/${x}.jpeg`,
+    (x, y, l) => `${GIBS}BlueMarble_ShadedRelief_Bathymetry/default/2004-08-01/GoogleMapsCompatible_Level8/${l}/${y}/${x}.jpeg`,
   ];
   const DAY_FALLBACK = 'https://unpkg.com/three-globe@2.31.0/example/img/earth-blue-marble.jpg';
   const NIGHT_FALLBACK = 'https://unpkg.com/three-globe@2.31.0/example/img/earth-night.jpg';
@@ -450,7 +454,19 @@
     if (!fn) { globe.globeTileEngineUrl(null).globeImageUrl(fallback); return done && done(null); }
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => { globe.globeImageUrl(null).globeTileEngineClearCache().globeTileEngineUrl(fn); done && done(fn); };
+    img.onload = () => {
+      // Leere (einfarbige) Kacheln zählen als Fehler
+      let blank = false;
+      try {
+        const c = document.createElement('canvas'); c.width = c.height = 32;
+        const g = c.getContext('2d'); g.drawImage(img, 0, 0, 32, 32);
+        const px = g.getImageData(0, 0, 32, 32).data; let min = 765, max = 0;
+        for (let i = 0; i < px.length; i += 4) { const v = px[i] + px[i + 1] + px[i + 2]; if (px[i + 3] < 10) continue; min = Math.min(min, v); max = Math.max(max, v); }
+        blank = max - min < 30;
+      } catch (e) {}
+      if (blank) return tryTiles(cands.slice(1), fallback, done);
+      globe.globeImageUrl(null).globeTileEngineClearCache().globeTileEngineUrl(fn); done && done(fn);
+    };
     img.onerror = () => tryTiles(cands.slice(1), fallback, done);
     img.src = fn(1, 0, 1);
   }
@@ -771,6 +787,7 @@
     if (alarm) $('alarmTime').value = alarm.time;
     $('clockModal').classList.add('open'); tickClock();
   };
+  $('clockTop').onclick = () => $('clockBtn').click();
   $('clockClose').onclick = () => $('clockModal').classList.remove('open');
   $('clockModal').onclick = e => { if (e.target.id === 'clockModal') $('clockModal').classList.remove('open'); };
 
@@ -793,6 +810,10 @@
       $('alarmStat').textContent = `⏰ Wecker gestellt: ${tomorrow ? 'morgen' : 'heute'} ${pad(d.getHours())}:${pad(d.getMinutes())} Uhr · ${alarm.station.name}`;
     } else $('alarmStat').textContent = '';
     $('clockBtn').classList.toggle('on', !!(alarm || sleepEnd));
+    const d2 = alarm && new Date(alarm.at);
+    $('clockTop').textContent = alarm ? `⏰ Wecker ${pad(d2.getHours())}:${pad(d2.getMinutes())}` + (sleepEnd ? ' · 💤' : '')
+      : sleepEnd ? `💤 Timer ${Math.ceil((sleepEnd - Date.now()) / 60000)} Min.` : '⏰ Wecker & Timer';
+    $('clockTop').classList.toggle('on', !!(alarm || sleepEnd));
   }
   setInterval(tickClock, 1000);
   if (alarm) {
