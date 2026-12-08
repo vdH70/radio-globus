@@ -11,8 +11,8 @@
   html,body { margin:0; height:100%; background:#000; color:#e8ecf3; font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
   #globe { position:fixed; inset:0; }
   /* Fadenkreuz in der Mitte */
-  #cross { position:fixed; left:50%; top:50%; width:46px; height:46px; margin:-23px 0 0 -23px; border:3px solid #1a2233; border-radius:50%; pointer-events:none; box-shadow:0 0 0 2px #fff, 0 2px 10px rgba(0,0,0,.35); transition:transform .2s; }
-  #cross::after { content:""; position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px 0 0 -3px; background:#1a2233; border-radius:50%; box-shadow:0 0 0 2px #fff; }
+  #cross { position:fixed; left:50%; top:50%; width:46px; height:46px; margin:-23px 0 0 -23px; border:2px solid var(--acc); border-radius:50%; pointer-events:none; box-shadow:0 0 18px rgba(93,255,176,.45); transition:transform .2s; }
+  #cross::after { content:""; position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px 0 0 -3px; background:var(--acc); border-radius:50%; }
   #cross.tuning { transform:scale(1.25); }
   .panel { position:fixed; background:var(--bg); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); border:1px solid var(--line); border-radius:14px; }
   /* Player unten */
@@ -110,7 +110,7 @@
   </div>
 </div>
 
-<div id="attr">Karte © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a>, © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a> · Sender: <a href="https://www.radio-browser.info" target="_blank" rel="noopener">radio-browser.info</a></div>
+<div id="attr">Erdbild: <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA Earth Observatory / GIBS</a> (Black Marble) · Sender: <a href="https://www.radio-browser.info" target="_blank" rel="noopener">radio-browser.info</a></div>
 
 <audio id="audio" preload="none"></audio>
 
@@ -263,17 +263,28 @@
   }
 
   // ---------- Globus ----------
+  const NIGHT_TILES = (x, y, l) =>
+    `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/${l}/${y}/${x}.png`;
   const globe = Globe()($('globe'))
-    // Scharfe Straßenkarte (OpenStreetMap-Daten, Kartenstil CARTO Voyager), lädt beim Zoomen immer feinere Kacheln
-    .globeTileEngineUrl((x, y, l) => `https://${'abcd'[(x + y) % 4]}.basemaps.cartocdn.com/rastertiles/voyager/${l}/${x}/${y}@2x.png`)
-    .backgroundColor('#0b1324')
-    .atmosphereColor('#9cc9ff').atmosphereAltitude(0.15)
+    // Erde bei Nacht (NASA Black Marble) als Kacheln: wird beim Hineinzoomen immer schärfer
+    .globeTileEngineUrl(NIGHT_TILES).globeTileEngineMaxLevel(8)
+    .backgroundImageUrl('https://unpkg.com/three-globe@2.31.0/example/img/night-sky.png')
+    .atmosphereColor('#5dffb0').atmosphereAltitude(0.18)
     .pointLat('lat').pointLng('lng')
-    .pointColor(() => '#e8453c')
-    .pointAltitude(0.003).pointRadius(0.07)
+    .pointColor(() => '#5dffb0')
+    .pointAltitude(0.004).pointRadius(0.07)
     .pointsMerge(true)
-    .ringsData([]).ringColor(() => t => `rgba(232,69,60,${1 - t})`)
+    .ringsData([]).ringColor(() => t => `rgba(93,255,176,${1 - t})`)
     .ringMaxRadius(2.2).ringPropagationSpeed(2).ringRepeatPeriod(900);
+
+  // Falls die NASA-Kacheln nicht laden: auf das bisherige Nachtbild zurückfallen
+  (() => {
+    const test = new Image();
+    test.crossOrigin = 'anonymous';
+    test.onerror = () => globe.globeTileEngineUrl(null)
+      .globeImageUrl('https://unpkg.com/three-globe@2.31.0/example/img/earth-night.jpg');
+    test.src = NIGHT_TILES(0, 0, 0);
+  })();
 
   const ctrl = globe.controls();
   ctrl.autoRotate = true; ctrl.autoRotateSpeed = 0.35;
