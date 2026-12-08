@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Radio-Globus – Weltradio zum Drehen</title>
-<script src="https://unpkg.com/globe.gl@2.34.4/dist/globe.gl.min.js"></script>
+<script src="https://unpkg.com/globe.gl@2.46.2/dist/globe.gl.min.js"></script>
 <style>
   :root { --acc:#5dffb0; --bg:rgba(10,14,24,.82); --line:rgba(255,255,255,.12); }
   * { box-sizing:border-box; }
   html,body { margin:0; height:100%; background:#000; color:#e8ecf3; font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
   #globe { position:fixed; inset:0; }
   /* Fadenkreuz in der Mitte */
-  #cross { position:fixed; left:50%; top:50%; width:46px; height:46px; margin:-23px 0 0 -23px; border:2px solid var(--acc); border-radius:50%; pointer-events:none; box-shadow:0 0 18px rgba(93,255,176,.45); transition:transform .2s; }
-  #cross::after { content:""; position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px 0 0 -3px; background:var(--acc); border-radius:50%; }
+  #cross { position:fixed; left:50%; top:50%; width:46px; height:46px; margin:-23px 0 0 -23px; border:3px solid #1a2233; border-radius:50%; pointer-events:none; box-shadow:0 0 0 2px #fff, 0 2px 10px rgba(0,0,0,.35); transition:transform .2s; }
+  #cross::after { content:""; position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px 0 0 -3px; background:#1a2233; border-radius:50%; box-shadow:0 0 0 2px #fff; }
   #cross.tuning { transform:scale(1.25); }
   .panel { position:fixed; background:var(--bg); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); border:1px solid var(--line); border-radius:14px; }
   /* Player unten */
@@ -43,6 +43,14 @@
   .item .m { font-size:11.5px; opacity:.6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .item > div { min-width:0; }
   #toggleSide { display:none; }
+  /* Genres: zwei Reihen, seitlich wischbar, Pastellfarben im Wechsel */
+  #genres { display:grid; grid-template-rows:repeat(2,auto); grid-auto-flow:column; gap:6px; overflow-x:auto; padding:4px 14px 10px; scrollbar-width:thin; -webkit-overflow-scrolling:touch; }
+  .g { white-space:nowrap; border:2px solid transparent; color:#1d2230; font-size:13.5px; padding:6px 11px; border-radius:999px; font-weight:550; }
+  .g:hover { filter:brightness(1.05); }
+  .g.on { border-color:#fff; box-shadow:0 0 0 2px #1d2230 inset; font-weight:750; }
+  .g.on::before { content:"✓ "; }
+  #attr { position:fixed; right:6px; bottom:4px; font-size:10.5px; color:#cfd6e4; opacity:.8; z-index:5; }
+  #attr a { color:inherit; }
   /* Start-Overlay */
   #start { position:fixed; inset:0; display:grid; place-items:center; background:rgba(0,0,0,.55); z-index:10; }
   #start .box { text-align:center; padding:28px 26px; max-width:420px; }
@@ -53,6 +61,7 @@
   @media (max-width:700px) {
     #side { max-height:46%; }
     #side.collapsed #list, #side.collapsed #listTitle, #side.collapsed .row { display:none; }
+    #player { bottom:22px; }
     #toggleSide { display:inline-block; float:right; padding:3px 9px; }
     #vol { display:none; }
   }
@@ -77,6 +86,7 @@
       <button id="spinBtn">🌍 Drehen</button>
     </div>
   </header>
+  <div id="genres"></div>
   <div id="listTitle">Sender hier</div>
   <div id="list"></div>
 </div>
@@ -100,6 +110,8 @@
   </div>
 </div>
 
+<div id="attr">Karte © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a>, © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a> · Sender: <a href="https://www.radio-browser.info" target="_blank" rel="noopener">radio-browser.info</a></div>
+
 <audio id="audio" preload="none"></audio>
 
 <script>
@@ -115,6 +127,82 @@
   const $ = id => document.getElementById(id);
   const audio = $('audio');
   audio.volume = 0.8;
+
+
+  // ---------- Genres ----------
+  // Schlagwörter aus der Sender-Datenbank (meist englisch). "=" heißt: Schlagwort muss genau so lauten.
+  const GENRES = [
+    ['Blues',              ['blues', 'delta', 'boogie']],
+    ['EBM',                ['ebm', 'electronic body', 'aggrotech', 'futurepop', 'industrial']],
+    ['Elektronisch',       ['electronic', 'electro', 'edm', 'house', 'trance', 'ambient', 'chillout', 'chill out', 'lounge', 'drum and bass', 'drum & bass', 'dnb', 'dubstep', 'downtempo', 'elektronisch']],
+    ['Gothic',             ['gothic', '=goth', 'gothrock', 'goth rock', 'deathrock', 'death rock', 'darkwave', 'dark wave']],
+    ['Hip-Hop/Rap',        ['hip hop', 'hiphop', 'hip-hop', '=rap', 'rap ', 'r&b', 'rnb', '=urban', 'trap', 'grime']],
+    ['Indie/Alternative',  ['indie', 'alternative', 'grunge', 'alt rock', 'post-rock', 'shoegaze']],
+    ['Jazz',               ['jazz', 'swing', 'bebop', 'big band', 'bossa']],
+    ['Klassik',            ['classical', 'klassik', '=classic', 'opera', '=oper', 'baroque', 'barock', 'symphon', 'orchest', 'chamber music']],
+    ['Party',              ['party', 'disco', '=club', 'club hits', '=charts', 'top 40', 'top40', '=hits', 'dance', 'mallorca', 'après', 'apres']],
+    ['Punk/Metal',         ['punk', 'metal', 'hardcore', 'thrash', 'grindcore', '=doom']],
+    ['Rock/Pop',           ['rock', '=pop', 'pop ', 'pop music', 'oldies', '=80s', '=90s', '=70s', "80's", "90's", 'adult contemporary', 'classic hits']],
+    ['Schlager',           ['schlager', 'volksmusik', 'discofox', 'oberkrainer', 'volkstümlich']],
+    ['Singer-Songwriter',  ['singer-songwriter', 'singer songwriter', 'songwriter', 'liedermacher', 'acoustic', 'akustik', 'chanson']],
+    ['Techno',             ['techno', 'minimal', 'hardstyle', 'tech house', 'rave', 'schranz', 'hardtechno']],
+    ['Wave',               ['=wave', 'new wave', 'newwave', 'synthpop', 'synth pop', 'synth-pop', 'synthwave', 'coldwave', 'neue deutsche welle', '=ndw']],
+    ['Weltmusik/Folk',     ['folk', '=world', 'world music', 'weltmusik', 'ethnic', 'latin', 'reggae', 'african', 'celtic', 'traditional', 'salsa', 'flamenco', 'country', 'bluegrass']],
+    ['Sonstiges',          []],
+    ['Depeche Mode',       ['depeche']],
+    ['Schwarze Szene',     ['schwarze szene', 'gothic', '=goth', 'darkwave', 'dark wave', 'ebm', 'industrial', 'new wave', 'coldwave', 'post-punk', 'postpunk', 'neofolk', 'dark electro', 'depeche', 'deathrock', 'aggrotech', 'futurepop']],
+  ];
+  const SONST = GENRES.findIndex(g => g[0] === 'Sonstiges');
+  const PASTELL = ['#ffd6d6', '#d4f0d0', '#d6e4ff', '#fff2bf', '#ecd9ff', '#cdeff0', '#ffe0c7'];
+
+  function genreMask(tags, name) {
+    const tokens = tags.split(',').map(t => t.trim()).filter(Boolean);
+    let m = 0;
+    GENRES.forEach(([, kws], i) => {
+      for (const kw of kws) {
+        const hit = kw[0] === '='
+          ? tokens.includes(kw.slice(1))
+          : tokens.some(t => (t + ' ').includes(kw)) || (kw.length >= 4 && name.includes(kw));
+        if (hit) { m |= 1 << i; break; }
+      }
+    });
+    return m || (1 << SONST);
+  }
+
+  let genre = -1;          // -1 = alle Genres
+  let active = stations;   // aktuell sichtbare Sender
+
+  function applyGenre() {
+    active = genre < 0 ? stations : stations.filter(s => s.g & (1 << genre));
+  }
+
+  function renderGenres() {
+    const box = $('genres');
+    box.innerHTML = '';
+    [['Alle', -1], ...GENRES.map((g, i) => [g[0], i])].forEach(([label, i], k) => {
+      const b = document.createElement('button');
+      b.className = 'g' + (i === genre ? ' on' : '');
+      b.style.background = PASTELL[k % PASTELL.length];
+      b.textContent = label;
+      b.onclick = () => {
+        genre = i;
+        renderGenres();
+        applyGenre();
+        updatePoints();
+        updateCount();
+        $('search').value = '';
+        // Läuft gerade ein Sender aus einem anderen Genre? Dann an der Stelle neu einstellen.
+        if (current && genre >= 0 && !(current.g & (1 << genre))) { group = []; tune(true); }
+        else renderList();
+      };
+      box.appendChild(b);
+    });
+  }
+
+  function updateCount(loading) {
+    const n = active.length.toLocaleString('de-DE');
+    $('count').textContent = (genre < 0 ? `${n} Sender weltweit` : `${n} Sender im Genre „${GENRES[genre][0]}“`) + (loading ? ' … lädt weiter' : '');
+  }
 
   async function getJSON(path) {
     const order = api ? [api, ...SERVERS.filter(s => s !== api)] : SERVERS.slice().sort(() => Math.random() - .5);
@@ -144,6 +232,7 @@
         id: s.stationuuid, name: (s.name || 'Unbenannt').trim(), lat, lng, url,
         country: s.country || '', cc: s.countrycode || '', state: s.state || '',
         tags: (s.tags || '').split(',').slice(0, 3).join(', '),
+        g: genreMask((s.tags || '').toLowerCase(), (s.name || '').toLowerCase()),
         fav: s.favicon || '', codec: s.codec || '', br: s.bitrate || 0
       });
       added++;
@@ -163,26 +252,27 @@
         break;
       }
       addStations(raw);
+      applyGenre();
       updatePoints();
-      $('count').textContent = `${stations.length.toLocaleString('de-DE')} Sender weltweit geladen` + (raw.length === PAGE ? ' … lädt weiter' : '');
+      updateCount(raw.length === PAGE);
       if (raw.length < PAGE) break;
     }
     bar.style.width = '100%';
     setTimeout(() => bar.style.opacity = 0, 400);
-    $('count').textContent = `${stations.length.toLocaleString('de-DE')} Sender weltweit`;
+    updateCount();
   }
 
   // ---------- Globus ----------
   const globe = Globe()($('globe'))
-    .globeImageUrl('https://unpkg.com/three-globe@2.31.0/example/img/earth-night.jpg')
-    .bumpImageUrl('https://unpkg.com/three-globe@2.31.0/example/img/earth-topology.png')
-    .backgroundImageUrl('https://unpkg.com/three-globe@2.31.0/example/img/night-sky.png')
-    .atmosphereColor('#5dffb0').atmosphereAltitude(0.18)
+    // Scharfe Straßenkarte (OpenStreetMap-Daten, Kartenstil CARTO Voyager), lädt beim Zoomen immer feinere Kacheln
+    .globeTileEngineUrl((x, y, l) => `https://${'abcd'[(x + y) % 4]}.basemaps.cartocdn.com/rastertiles/voyager/${l}/${x}/${y}@2x.png`)
+    .backgroundColor('#0b1324')
+    .atmosphereColor('#9cc9ff').atmosphereAltitude(0.15)
     .pointLat('lat').pointLng('lng')
-    .pointColor(() => '#5dffb0')
-    .pointAltitude(0.004).pointRadius(0.09)
+    .pointColor(() => '#e8453c')
+    .pointAltitude(0.003).pointRadius(0.07)
     .pointsMerge(true)
-    .ringsData([]).ringColor(() => t => `rgba(93,255,176,${1 - t})`)
+    .ringsData([]).ringColor(() => t => `rgba(232,69,60,${1 - t})`)
     .ringMaxRadius(2.2).ringPropagationSpeed(2).ringRepeatPeriod(900);
 
   const ctrl = globe.controls();
@@ -195,7 +285,7 @@
   let pointTimer;
   function updatePoints() {
     clearTimeout(pointTimer);
-    pointTimer = setTimeout(() => globe.pointsData(stations), 50);
+    pointTimer = setTimeout(() => globe.pointsData(active), 50);
   }
 
   // ---------- Geometrie ----------
@@ -209,12 +299,12 @@
   // Sender an einem Ort: nächster Sender + alle im Umkreis von ~6 km (dieselbe Stadt)
   function stationsNear(lat, lng, maxKm) {
     let best = null, bd = Infinity;
-    for (const s of stations) {
+    for (const s of active) {
       const d = dist(lat, lng, s.lat, s.lng);
       if (d < bd) { bd = d; best = s; }
     }
     if (!best || bd > maxKm) return [];
-    return stations.filter(s => dist(best.lat, best.lng, s.lat, s.lng) < 6); // nach Beliebtheit sortiert
+    return active.filter(s => dist(best.lat, best.lng, s.lat, s.lng) < 6); // nach Beliebtheit sortiert
   }
 
   // ---------- Abspielen ----------
@@ -297,14 +387,15 @@
     tuneTimer = setTimeout(tune, 650);
   });
 
-  function tune() {
+  function tune(force) {
     $('cross').classList.remove('tuning');
-    if (ignoreTune) { ignoreTune = false; return; }
-    if (!$('autoTune').checked || !stations.length) return;
+    if (ignoreTune && !force) { ignoreTune = false; return; }
+    if ((!$('autoTune').checked && !force) || !active.length) return;
     const pov = globe.pointOfView();
     const maxKm = Math.min(900, Math.max(25, pov.altitude * 220));
-    const near = stationsNear(pov.lat, pov.lng, maxKm);
-    if (!near.length) return;
+    // Mit Genre-Filter weiter suchen, damit auch seltene Genres gefunden werden
+    const near = stationsNear(pov.lat, pov.lng, genre < 0 ? maxKm : Math.max(maxKm, 1500));
+    if (!near.length) { if (force) renderList([], 'Kein Sender dieses Genres in der Nähe'); return; }
     if (current && near.some(s => s.id === current.id)) { group = near; renderList(); return; }
     play(near[0], near);
   }
@@ -331,8 +422,8 @@
   };
 
   $('randomBtn').onclick = () => {
-    if (!stations.length) return;
-    const s = stations[Math.floor(Math.random() * stations.length)];
+    if (!active.length) return;
+    const s = active[Math.floor(Math.random() * active.length)];
     flyTo(s, true);
     play(s, stationsNear(s.lat, s.lng, 50));
   };
@@ -344,7 +435,7 @@
     const q = e.target.value.trim().toLowerCase();
     searchTimer = setTimeout(() => {
       if (q.length < 2) { renderList(); return; }
-      const hits = stations.filter(s =>
+      const hits = active.filter(s =>
         s.name.toLowerCase().includes(q) || s.state.toLowerCase().includes(q) ||
         s.country.toLowerCase().includes(q) || s.tags.toLowerCase().includes(q));
       renderList(hits, `Suchergebnisse (${hits.length})`);
@@ -359,9 +450,10 @@
     $('start').remove();
     // Audio-Freigabe durch Nutzerklick (Browser-Autoplay-Regeln)
     audio.play().catch(() => {});
-    if (current) play(current); else if (stations.length) { stopSpin(); tune(); }
+    if (current) play(current); else if (active.length) { stopSpin(); tune(); }
   };
 
+  renderGenres();
   loadAll();
 })();
 </script>
