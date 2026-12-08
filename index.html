@@ -143,7 +143,7 @@
       <button id="spinBtn">🌍 Drehen</button>
     </div>
   </header>
-  <div id="genres"><button id="genreBtn"><span id="genreLabel">🎵 Musikrichtung: Alle</span><span>▾</span></button>
+  <div id="genres"><button id="genreBtn"><span id="genreLabel">🎵 Musik &amp; Sendungen: Alle</span><span>▾</span></button>
     <button id="langBtn"><span id="langLabel">🗣️ Sprache: Alle</span><span>▾</span></button></div>
   <div id="listTitle">Sender hier</div>
   <div id="list"></div>
@@ -188,8 +188,8 @@
 
 <div id="genreModal" class="modal">
   <div class="box panel">
-    <h3>🎵 Musikrichtung wählen</h3>
-    <p class="hint">Der Globus zeigt dann nur noch Sender dieser Richtung.</p>
+    <h3>🎵 Musikrichtungen &amp; Sendungen</h3>
+    <p class="hint">Ganz oben: Nachrichten und Talk. Der Globus zeigt dann nur noch passende Sender.</p>
     <div id="genreGrid"></div>
     <hr>
     <div class="btnrow"><button id="genreClose">Schließen</button></div>
@@ -199,7 +199,7 @@
 <div id="langModal" class="modal">
   <div class="box panel">
     <h3>🗣️ Sprache wählen</h3>
-    <p class="hint">Zum Sprachenlernen: Sprache wählen und dazu bei „Musikrichtung“ <b>Nachrichten</b> oder <b>Talk</b>. Die Angaben stammen von den Sendern selbst und sind nicht immer genau.</p>
+    <p class="hint">Zum Sprachenlernen: Sprache wählen und dazu bei „Musik &amp; Sendungen“ <b>Nachrichten</b> oder <b>Talk</b>. Die Angaben stammen von den Sendern selbst und sind nicht immer genau.</p>
     <div id="langGrid"></div>
     <hr>
     <div class="btnrow"><button id="langClose">Schließen</button></div>
@@ -344,9 +344,13 @@
     const box = $('genreGrid');
     box.innerHTML = '';
     const lblIdx = genre + 1;
-    $('genreLabel').textContent = '🎵 Musikrichtung: ' + (genre < 0 ? 'Alle' : GENRES[genre][0]);
+    $('genreLabel').textContent = '🎵 Musik & Sendungen: ' + (genre < 0 ? 'Alle' : GENRES[genre][0]);
     $('genreBtn').style.background = PASTELL[lblIdx % PASTELL.length];
-    [['Alle', -1], ...GENRES.map((g, i) => [g[0], i])].forEach(([label, i], k) => {
+    // Anzeige-Reihenfolge: Nachrichten und Talk ganz oben (die interne Reihenfolge bleibt, damit gespeicherte Favoriten stimmen)
+    const top = ['Nachrichten', 'Talk'];
+    const order = [...GENRES.map((g, i) => [g[0], i]).filter(([n]) => top.includes(n)).sort((a, b) => top.indexOf(a[0]) - top.indexOf(b[0])),
+                   ...GENRES.map((g, i) => [g[0], i]).filter(([n]) => !top.includes(n))];
+    [['Alle', -1], ...order].forEach(([label, i], k) => {
       const b = document.createElement('button');
       b.className = 'g' + (i === genre ? ' on' : '');
       b.style.background = PASTELL[k % PASTELL.length];
