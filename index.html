@@ -73,6 +73,11 @@
   .chips { display:flex; flex-wrap:wrap; gap:7px; margin-bottom:8px; }
   .chip { border:2px solid transparent; color:#1d2230; font-weight:600; border-radius:999px; padding:7px 13px; }
   .chip.on { border-color:#fff; box-shadow:0 0 0 2px #1d2230 inset; }
+  #alarmDays { flex-wrap:wrap; gap:5px; }
+  .chip.day { flex:1 0 0; min-width:0; text-align:center; padding:8px 0; font-size:14px; }
+  .chip.day:not(.on) { opacity:.45; }
+  .dayQuick { display:flex; gap:6px; width:100%; margin-top:2px; }
+  .dayQuick button { font-size:12.5px; padding:5px 10px; }
   .modal hr { border:none; border-top:1px solid var(--line); margin:14px 0; }
   .modal select, .modal input[type=time] { font:inherit; font-size:16px; color:inherit; background:#0d1220; border:1px solid var(--line); border-radius:10px; padding:9px 10px; width:100%; margin:4px 0 10px; color-scheme:dark; }
   .modal label.l { font-size:13px; opacity:.8; }
@@ -186,6 +191,8 @@
     <p class="hint">Weckt dich mit einem Sender, der langsam lauter wird. Wichtig: Diese Seite muss geöffnet bleiben und das Gerät am Ladekabel hängen. Der Bildschirm bleibt dann an (gedimmt geht).</p>
     <label class="l" for="alarmTime">Uhrzeit</label>
     <input type="time" id="alarmTime" value="07:00">
+    <label class="l">Wochentage</label>
+    <div class="chips" id="alarmDays"></div>
     <label class="l" for="alarmStation">Sender</label>
     <select id="alarmStation"></select>
     <div class="btnrow">
@@ -479,15 +486,19 @@
   async function loadAll() {
     const bar = $('loadBar');
     // Erst die 1.500 beliebtesten Sender (schnell, auch im Mobilfunk), dann den Rest in Paketen
-    const pages = [[0, 1500, 12000]];
-    for (let off = 1500; off < MAX; off += 5000) pages.push([off, 5000, 30000]);
-    let failed = false;
+    const pages = [[0, 1500, 20000]];
+    for (let off = 1500; off < MAX; off += 2500) pages.push([off, 2500, 45000]);
+    let failed = false, missed = 0;
     for (const [off, lim, tmo] of pages) {
       bar.style.width = (8 + 92 * off / MAX) + '%';
-      let raw;
-      try {
-        raw = await getJSON(`/json/stations/search?has_geo_info=true&hidebroken=true&order=clickcount&reverse=true&limit=${lim}&offset=${off}`, tmo);
-      } catch (e) { failed = true; break; }
+      let raw = null;
+      // Jedes Paket bis zu dreimal versuchen (jeweils mit allen Servern); ein Fehler bricht das Laden nicht mehr ab
+      for (let attempt = 0; attempt < 3 && !raw; attempt++) {
+        try {
+          raw = await getJSON(`/json/stations/search?has_geo_info=true&hidebroken=true&order=clickcount&reverse=true&limit=${lim}&offset=${off}`, tmo);
+        } catch (e) { await new Promise(r => setTimeout(r, 1500)); }
+      }
+      if (!raw) { failed = true; missed++; if (missed >= 3) break; continue; }
       addStations(raw);
       applyGenre();
       updatePoints();
@@ -501,7 +512,10 @@
     if (failed && !stations.length) {
       $('count').innerHTML = 'Senderliste konnte nicht geladen werden. <button id="retryBtn">Nochmal versuchen</button>';
       $('retryBtn').onclick = () => { bar.style.opacity = 1; $('count').textContent = 'Lade Sender …'; loadAll(); };
-    } else updateCount();
+    } else {
+      updateCount();
+      if (failed) $('count').textContent += ' (ein Teil konnte nicht geladen werden – Seite neu laden)';
+    }
   }
 
   // ---------- Globus ----------
@@ -786,11 +800,50 @@
   try { alarm = JSON.parse(localStorage.getItem(ALARM_KEY)); } catch (e) {}
   function saveAlarm() { try { alarm ? localStorage.setItem(ALARM_KEY, JSON.stringify(alarm)) : localStorage.removeItem(ALARM_KEY); } catch (e) {} }
 
-  function nextAt(time) {
+  // Wochentage: 1 = Montag … 6 = Samstag, 0 = Sonntag (wie in JavaScript)
+  const WT = [[1, 'Mo'], [2, 'Di'], [3, 'Mi'], [4, 'Do'], [5, 'Fr'], [6, 'Sa'], [0, 'So']];
+  const WT_LANG = { 0: 'Sonntag', 1: 'Montag', 2: 'Dienstag', 3: 'Mittwoch', 4: 'Donnerstag', 5: 'Freitag', 6: 'Samstag' };
+  let alarmDays = (alarm && Array.isArray(alarm.days) && alarm.days.length) ? alarm.days.slice() : [1, 2, 3, 4, 5, 6, 0];
+  if (alarm && !alarm.days) alarm.days = [1, 2, 3, 4, 5, 6, 0];   // ältere Wecker: täglich
+
+  function nextAt(time, days) {
+    days = days && days.length ? days : [0, 1, 2, 3, 4, 5, 6];
     const [h, m] = time.split(':').map(Number);
-    const d = new Date(); d.setHours(h, m, 0, 0);
-    if (d.getTime() <= Date.now() + 5000) d.setDate(d.getDate() + 1);
-    return d.getTime();
+    for (let i = 0; i < 8; i++) {
+      const d = new Date(); d.setDate(d.getDate() + i); d.setHours(h, m, 0, 0);
+      if (d.getTime() > Date.now() + 5000 && days.includes(d.getDay())) return d.getTime();
+    }
+    return Date.now() + 86400000;
+  }
+  function daysText(days) {
+    const set = new Set(days);
+    if (set.size === 7) return 'täglich';
+    if (set.size === 5 && [1, 2, 3, 4, 5].every(x => set.has(x))) return 'Mo–Fr';
+    if (set.size === 2 && set.has(6) && set.has(0)) return 'Sa + So';
+    return WT.filter(([n]) => set.has(n)).map(([, t]) => t).join(', ');
+  }
+  function renderDayChips() {
+    const box = $('alarmDays'); box.innerHTML = '';
+    WT.forEach(([n, t], k) => {
+      const b = document.createElement('button');
+      const on = alarmDays.includes(n);
+      b.className = 'chip day' + (on ? ' on' : '');
+      b.style.background = PASTELL[k % PASTELL.length];
+      b.textContent = (on ? '✓ ' : '') + t;
+      b.title = WT_LANG[n];
+      b.onclick = () => {
+        alarmDays = on ? alarmDays.filter(x => x !== n) : alarmDays.concat(n);
+        renderDayChips();
+      };
+      box.appendChild(b);
+    });
+    const quick = document.createElement('div'); quick.className = 'dayQuick';
+    [['Täglich', [1, 2, 3, 4, 5, 6, 0]], ['Mo–Fr', [1, 2, 3, 4, 5]], ['Wochenende', [6, 0]]].forEach(([t, d]) => {
+      const q = document.createElement('button'); q.textContent = t;
+      q.onclick = () => { alarmDays = d.slice(); renderDayChips(); };
+      quick.appendChild(q);
+    });
+    box.appendChild(quick);
   }
   function stationChoices() {
     const list = [];
@@ -823,8 +876,10 @@
     const st = stationChoices().concat(alarm && alarm.station ? [alarm.station] : []).find(x => x.id === id);
     if (!st) { $('alarmStat').textContent = 'Bitte zuerst einen Sender auswählen.'; return; }
     const time = $('alarmTime').value || '07:00';
-    const { id: _i, name, lat, lng, url, country, cc, state, tags, fav, codec, br, g } = st;
-    alarm = { time, at: nextAt(time), station: { id: _i, name, lat, lng, url, country, cc, state, tags, fav, codec, br, g } };
+    if (!alarmDays.length) { $('alarmStat').textContent = 'Bitte mindestens einen Wochentag auswählen.'; return; }
+    const { id: _i, name, lat, lng, geo, url, hls, country, cc, state, tags, fav, codec, br, g } = st;
+    alarm = { time, days: alarmDays.slice(), at: nextAt(time, alarmDays),
+              station: { id: _i, name, lat, lng, geo, url, hls, country, cc, state, tags, fav, codec, br, g } };
     saveAlarm(); keepAwake(true); tickClock();
     // Audio jetzt (durch den Klick) freischalten, damit der Wecker später abspielen darf
     if (audio.paused) { const v = audio.volume; audio.muted = true; audio.src = st.url; audio.play().then(() => { audio.pause(); audio.muted = false; audio.volume = v; }).catch(() => { audio.muted = false; }); }
@@ -876,7 +931,7 @@
     audio.pause(); audio.volume = +$('vol').value;
     if (alarm) {
       if (snooze) alarm.at = Date.now() + 9 * 60000;
-      else alarm.at = nextAt(alarm.time); // morgen zur selben Zeit wieder
+      else alarm.at = nextAt(alarm.time, alarm.days); // nächster gewählter Wochentag
       saveAlarm();
     }
     tickClock();
@@ -893,7 +948,8 @@
   };
   $('clockBtn').onclick = () => {
     fillAlarmSelect(); renderSleepChips();
-    if (alarm) $('alarmTime').value = alarm.time;
+    if (alarm) { $('alarmTime').value = alarm.time; alarmDays = (alarm.days || alarmDays).slice(); }
+    renderDayChips();
     $('clockModal').classList.add('open'); tickClock();
   };
   $('clockTop').onclick = () => $('clockBtn').click();
@@ -912,11 +968,13 @@
     if (alarm) {
       if (!ringing && now >= alarm.at) {
         if (now - alarm.at < 3 * 3600000) ring(alarm.station, false);   // nicht nachträglich stundenlang zu spät klingeln
-        else { alarm.at = nextAt(alarm.time); saveAlarm(); }
+        else { alarm.at = nextAt(alarm.time, alarm.days); saveAlarm(); }
       }
       const d = new Date(alarm.at);
-      const tomorrow = d.getDate() !== new Date().getDate();
-      $('alarmStat').textContent = `⏰ Wecker gestellt: ${tomorrow ? 'morgen' : 'heute'} ${pad(d.getHours())}:${pad(d.getMinutes())} Uhr · ${alarm.station.name}`;
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const diff = Math.round((new Date(d).setHours(0, 0, 0, 0) - today) / 86400000);
+      const when = diff === 0 ? 'heute' : diff === 1 ? 'morgen' : WT_LANG[d.getDay()];
+      $('alarmStat').textContent = `⏰ Wecker ${daysText(alarm.days)} um ${alarm.time} Uhr · nächstes Mal ${when}, ${pad(d.getHours())}:${pad(d.getMinutes())} Uhr · ${alarm.station.name}`;
     } else $('alarmStat').textContent = '';
     $('clockBtn').classList.toggle('on', !!(alarm || sleepEnd));
     const d2 = alarm && new Date(alarm.at);
@@ -926,7 +984,7 @@
   }
   setInterval(tickClock, 1000);
   if (alarm) {
-    if (Date.now() - alarm.at > 3 * 3600000) { alarm.at = nextAt(alarm.time); saveAlarm(); }
+    if (Date.now() - alarm.at > 3 * 3600000) { alarm.at = nextAt(alarm.time, alarm.days); saveAlarm(); }
   }
 
   // ---------- Liste ----------
