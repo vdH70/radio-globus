@@ -15,6 +15,12 @@
   #cross { position:fixed; left:50%; top:50%; width:46px; height:46px; margin:-23px 0 0 -23px; border:2px solid var(--acc); border-radius:50%; pointer-events:none; box-shadow:0 0 18px rgba(93,255,176,.45); transition:transform .2s; }
   #cross::after { content:""; position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px 0 0 -3px; background:var(--acc); border-radius:50%; }
   #cross.tuning { transform:scale(1.25); }
+  /* Drei rote Pfeile zeigen in den Kreis, während Sender gesucht werden */
+  #cross .arr { position:absolute; left:50%; top:50%; width:20px; height:30px; margin:-15px 0 0 -10px; opacity:0;
+    transform:rotate(var(--r)) translateY(-52px); transition:opacity .2s; filter:drop-shadow(0 1px 3px rgba(0,0,0,.5)); }
+  #cross .arr svg { display:block; }
+  #cross.search .arr { opacity:1; animation:zielen .7s ease-in-out infinite alternate; }
+  @keyframes zielen { from { transform:rotate(var(--r)) translateY(-58px); } to { transform:rotate(var(--r)) translateY(-40px); } }
   .panel { position:fixed; background:var(--bg); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); border:1px solid var(--line); border-radius:14px; }
   /* Player unten */
   #player { left:50%; bottom:16px; transform:translateX(-50%); width:min(560px,calc(100% - 24px)); padding:12px 14px; display:flex; gap:12px; align-items:center; }
@@ -117,7 +123,7 @@
 <body>
 <div id="loadBar"></div>
 <div id="globe"></div>
-<div id="cross"></div>
+<div id="cross"><i class="arr" style="--r:0deg"><svg viewBox="0 0 20 30" width="20" height="30"><path d="M10 29 L1 15 H6.5 V1 H13.5 V15 H19 Z" fill="#ff3b30" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></i><i class="arr" style="--r:120deg"><svg viewBox="0 0 20 30" width="20" height="30"><path d="M10 29 L1 15 H6.5 V1 H13.5 V15 H19 Z" fill="#ff3b30" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></i><i class="arr" style="--r:240deg"><svg viewBox="0 0 20 30" width="20" height="30"><path d="M10 29 L1 15 H6.5 V1 H13.5 V15 H19 Z" fill="#ff3b30" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></i></div>
 <button id="modeBtn" title="Nachtansicht">🌙</button>
 
 <div id="side" class="panel">
@@ -570,7 +576,7 @@
     fetch(`${api || SERVERS[0]}/json/url/${s.id}`).catch(() => {});
   }
 
-  audio.addEventListener('playing', () => { setStatus('● Live'); $('playBtn').textContent = '❚❚'; tryIdx = 0; });
+  audio.addEventListener('playing', () => { searchOff(); setStatus('● Live'); $('playBtn').textContent = '❚❚'; tryIdx = 0; });
   audio.addEventListener('waiting', () => setStatus('Puffern …'));
   audio.addEventListener('pause', () => { $('playBtn').textContent = '▶'; if (current) setStatus('Pausiert'); });
   audio.addEventListener('error', () => {
@@ -860,17 +866,31 @@
     tuneTimer = setTimeout(tune, 650);
   });
 
+  let arrowTimer, searchStart = 0;
+  function searchOn() {
+    clearTimeout(arrowTimer); searchStart = Date.now();
+    $('cross').classList.add('search');
+    arrowTimer = setTimeout(searchOff, 8000);         // spätestens nach 8 Sekunden aus
+  }
+  function searchOff() {
+    clearTimeout(arrowTimer);
+    const wait = Math.max(0, 1200 - (Date.now() - searchStart)); // mindestens 1,2 Sekunden sichtbar
+    arrowTimer = setTimeout(() => $('cross').classList.remove('search'), wait);
+  }
+
   function tune(force) {
     $('cross').classList.remove('tuning');
     if (ignoreTune && !force) { ignoreTune = false; return; }
     if ((!$('autoTune').checked && !force) || !active.length) return;
     const pov = globe.pointOfView();
+    searchOn();
     const maxKm = Math.min(900, Math.max(25, pov.altitude * 220));
     // Mit Genre-Filter weiter suchen, damit auch seltene Genres gefunden werden
     const near = stationsNear(pov.lat, pov.lng, genre < 0 ? maxKm : Math.max(maxKm, 1500));
-    if (!near.length) { if (force) renderList([], 'Kein Sender dieses Genres in der Nähe'); return; }
-    if (current && near.some(s => s.id === current.id)) { group = near; renderList(); return; }
+    if (!near.length) { searchOff(); if (force) renderList([], 'Kein Sender dieses Genres in der Nähe'); return; }
+    if (current && near.some(s => s.id === current.id)) { searchOff(); group = near; renderList(); return; }
     play(near[0], near);
+    if (!started) searchOff();
   }
 
   function flyTo(s, keep) {
