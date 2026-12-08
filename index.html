@@ -486,15 +486,19 @@
   async function loadAll() {
     const bar = $('loadBar');
     // Erst die 1.500 beliebtesten Sender (schnell, auch im Mobilfunk), dann den Rest in Paketen
-    const pages = [[0, 1500, 12000]];
-    for (let off = 1500; off < MAX; off += 5000) pages.push([off, 5000, 30000]);
-    let failed = false;
+    const pages = [[0, 1500, 20000]];
+    for (let off = 1500; off < MAX; off += 2500) pages.push([off, 2500, 45000]);
+    let failed = false, missed = 0;
     for (const [off, lim, tmo] of pages) {
       bar.style.width = (8 + 92 * off / MAX) + '%';
-      let raw;
-      try {
-        raw = await getJSON(`/json/stations/search?has_geo_info=true&hidebroken=true&order=clickcount&reverse=true&limit=${lim}&offset=${off}`, tmo);
-      } catch (e) { failed = true; break; }
+      let raw = null;
+      // Jedes Paket bis zu dreimal versuchen (jeweils mit allen Servern); ein Fehler bricht das Laden nicht mehr ab
+      for (let attempt = 0; attempt < 3 && !raw; attempt++) {
+        try {
+          raw = await getJSON(`/json/stations/search?has_geo_info=true&hidebroken=true&order=clickcount&reverse=true&limit=${lim}&offset=${off}`, tmo);
+        } catch (e) { await new Promise(r => setTimeout(r, 1500)); }
+      }
+      if (!raw) { failed = true; missed++; if (missed >= 3) break; continue; }
       addStations(raw);
       applyGenre();
       updatePoints();
@@ -508,7 +512,10 @@
     if (failed && !stations.length) {
       $('count').innerHTML = 'Senderliste konnte nicht geladen werden. <button id="retryBtn">Nochmal versuchen</button>';
       $('retryBtn').onclick = () => { bar.style.opacity = 1; $('count').textContent = 'Lade Sender …'; loadAll(); };
-    } else updateCount();
+    } else {
+      updateCount();
+      if (failed) $('count').textContent += ' (ein Teil konnte nicht geladen werden – Seite neu laden)';
+    }
   }
 
   // ---------- Globus ----------
