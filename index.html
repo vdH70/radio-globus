@@ -89,8 +89,9 @@
   #wake .t { font-size:64px; font-weight:750; letter-spacing:-1px; }
   #wake .n { font-size:18px; margin:6px 0 22px; }
   #wake button { font-size:18px; padding:14px 22px; border-radius:14px; margin:6px; border:none; }
-  #wakeStop { background:#1d2230; color:#fff; }
-  #wakeSnooze { background:#fff; color:#1d2230; }
+  #wakeSnooze { display:block; width:min(320px,90vw); margin:0 auto 12px; padding:22px; font-size:24px; font-weight:750; background:#1d2230; color:#fff; border-radius:18px; }
+  #wakeStop { background:#fff; color:#1d2230; padding:12px 26px; }
+  .snoozeInfo { font-size:14px; margin-top:12px; opacity:.75; min-height:1.2em; }
   #clockTop.on { background:#fff2bf; color:#2a2410; }
   .wa { background:#25d366; color:#fff; border:none; border-radius:999px; padding:5px 9px; font-size:12.5px; font-weight:700; flex:none; margin-right:2px; }
   .wa:hover { background:#1ebe5a; }
@@ -230,8 +231,9 @@
   <div>
     <div class="t" id="wakeTime">07:00</div>
     <div class="n" id="wakeName">Guten Morgen!</div>
-    <button id="wakeStop">Aus</button>
-    <button id="wakeSnooze">Schlummern (9 Min.)</button>
+    <button id="wakeSnooze">😴 Snooze (10 Min.)</button>
+    <button id="wakeStop">⏹ Aus</button>
+    <div class="snoozeInfo" id="snoozeInfo"></div>
   </div>
 </div>
 
@@ -907,6 +909,7 @@
     $('wakeName').textContent = (test ? 'Test: ' : 'Guten Morgen! ') + st.name;
     $('wake').classList.add('open');
     $('wakeSnooze').style.display = test ? 'none' : '';
+    $('snoozeInfo').textContent = (!test && alarm && alarm.snoozes) ? `Schon ${alarm.snoozes}× gesnoozt (${alarm.snoozes * 10} Min.)` : '';
     sleepEnd = 0; sleepChoice = 0;
     audio.volume = 0.05;
     let failed = false;
@@ -930,8 +933,8 @@
     $('wake').classList.remove('open');
     audio.pause(); audio.volume = +$('vol').value;
     if (alarm) {
-      if (snooze) alarm.at = Date.now() + 9 * 60000;
-      else alarm.at = nextAt(alarm.time, alarm.days); // nächster gewählter Wochentag
+      if (snooze) { alarm.at = Date.now() + 10 * 60000; alarm.snoozes = (alarm.snoozes || 0) + 1; }
+      else { alarm.at = nextAt(alarm.time, alarm.days); alarm.snoozes = 0; } // nächster gewählter Wochentag
       saveAlarm();
     }
     tickClock();
@@ -974,7 +977,9 @@
       const today = new Date(); today.setHours(0, 0, 0, 0);
       const diff = Math.round((new Date(d).setHours(0, 0, 0, 0) - today) / 86400000);
       const when = diff === 0 ? 'heute' : diff === 1 ? 'morgen' : WT_LANG[d.getDay()];
-      $('alarmStat').textContent = `⏰ Wecker ${daysText(alarm.days)} um ${alarm.time} Uhr · nächstes Mal ${when}, ${pad(d.getHours())}:${pad(d.getMinutes())} Uhr · ${alarm.station.name}`;
+      $('alarmStat').textContent = alarm.snoozes
+        ? `😴 Snooze: Wecker klingelt wieder um ${pad(d.getHours())}:${pad(d.getMinutes())} Uhr · ${alarm.station.name}`
+        : `⏰ Wecker ${daysText(alarm.days)} um ${alarm.time} Uhr · nächstes Mal ${when}, ${pad(d.getHours())}:${pad(d.getMinutes())} Uhr · ${alarm.station.name}`;
     } else $('alarmStat').textContent = '';
     $('clockBtn').classList.toggle('on', !!(alarm || sleepEnd));
     const d2 = alarm && new Date(alarm.at);
