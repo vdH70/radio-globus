@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Radio-Globus – Weltradio zum Drehen</title>
+<title>Radio-Globus – Alle Radiosender in einer App, von Thomas</title>
 <script src="https://unpkg.com/globe.gl@2.46.2/dist/globe.gl.min.js"></script>
+<script src="https://unpkg.com/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
 <style>
   :root { --acc:#5dffb0; --bg:rgba(10,14,24,.82); --line:rgba(255,255,255,.12); }
   * { box-sizing:border-box; }
@@ -28,8 +29,10 @@
   #vol { width:80px; accent-color:var(--acc); }
   /* Seitenleiste */
   #side { top:12px; left:12px; width:min(330px,calc(100% - 24px)); max-height:calc(100% - 130px); display:flex; flex-direction:column; overflow:hidden; }
-  #side header { padding:12px 14px 8px; }
+  #side header { padding:12px 14px 8px; flex:none; }
+  #list { min-height:60px; }
   #side h1 { font-size:17px; margin:0 0 2px; }
+  #tagline { font-size:13px; font-weight:600; color:var(--acc); margin:-1px 0 3px; }
   #count { font-size:12px; opacity:.7; }
   #search { width:100%; margin-top:10px; padding:9px 11px; border-radius:10px; border:1px solid var(--line); background:#0d1220; color:inherit; font:inherit; }
   .row { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
@@ -43,12 +46,47 @@
   .item .m { font-size:11.5px; opacity:.6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .item > div { min-width:0; }
   #toggleSide { display:none; }
+  .heart { background:none; border:none; padding:4px 6px; font-size:20px; line-height:1; color:#8a93a6; flex:none; }
+  .heart:hover { background:none; transform:scale(1.15); }
+  .heart.on { color:#ff5a7a; }
+  .item { justify-content:space-between; }
+  .item > div { flex:1; }
+  /* Timer & Wecker */
+  #clockBtn.on { color:var(--acc); }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; place-items:center; z-index:30; padding:12px; }
+  .modal.open { display:grid; }
+  .modal .box { width:min(420px,100%); max-height:calc(100% - 24px); overflow-y:auto; padding:16px; }
+  .modal h3 { margin:0 0 4px; font-size:17px; }
+  .modal .hint { font-size:12.5px; opacity:.7; margin:0 0 10px; }
+  .chips { display:flex; flex-wrap:wrap; gap:7px; margin-bottom:8px; }
+  .chip { border:2px solid transparent; color:#1d2230; font-weight:600; border-radius:999px; padding:7px 13px; }
+  .chip.on { border-color:#fff; box-shadow:0 0 0 2px #1d2230 inset; }
+  .modal hr { border:none; border-top:1px solid var(--line); margin:14px 0; }
+  .modal select, .modal input[type=time] { font:inherit; font-size:16px; color:inherit; background:#0d1220; border:1px solid var(--line); border-radius:10px; padding:9px 10px; width:100%; margin:4px 0 10px; color-scheme:dark; }
+  .modal label.l { font-size:13px; opacity:.8; }
+  .stat { font-size:14px; color:var(--acc); margin:6px 0 0; min-height:1.2em; }
+  .btnrow { display:flex; gap:8px; flex-wrap:wrap; }
+  .primary, .primary:hover { background:var(--acc); color:#04140b; border:none; font-weight:650; }
+  #wake { position:fixed; inset:0; z-index:40; background:linear-gradient(160deg,#ffe0c7,#ffd6e0 50%,#d6e4ff); color:#1d2230; display:none; place-items:center; text-align:center; padding:20px; }
+  #wake.open { display:grid; }
+  #wake .t { font-size:64px; font-weight:750; letter-spacing:-1px; }
+  #wake .n { font-size:18px; margin:6px 0 22px; }
+  #wake button { font-size:18px; padding:14px 22px; border-radius:14px; margin:6px; border:none; }
+  #wakeStop { background:#1d2230; color:#fff; }
+  #wakeSnooze { background:#fff; color:#1d2230; }
+  #favBtn.on { background:#ffd6e0; color:#2a1720; }
   /* Genres: zwei Reihen, seitlich wischbar, Pastellfarben im Wechsel */
-  #genres { display:grid; grid-template-rows:repeat(2,auto); grid-auto-flow:column; gap:6px; overflow-x:auto; padding:4px 14px 10px; scrollbar-width:thin; -webkit-overflow-scrolling:touch; }
+  #genres { flex:none; padding:2px 14px 10px; }
+  #genreBtn, #langBtn { width:100%; display:flex; justify-content:space-between; align-items:center; color:#1d2230; font-weight:650; border:none; padding:10px 14px; font-size:15px; }
+  #langBtn { margin-top:6px; background:#d6e4ff; }
+  #genreGrid, #langGrid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  #genreGrid .g, #langGrid .g { white-space:normal; text-align:center; padding:10px 6px; font-size:14.5px; border-radius:12px; }
+  @media (max-width:520px) { #genreGrid, #langGrid { grid-template-columns:repeat(2,1fr); } }
   .g { white-space:nowrap; border:2px solid transparent; color:#1d2230; font-size:13.5px; padding:6px 11px; border-radius:999px; font-weight:550; }
   .g:hover { filter:brightness(1.05); }
   .g.on { border-color:#fff; box-shadow:0 0 0 2px #1d2230 inset; font-weight:750; }
   .g.on::before { content:"✓ "; }
+  #modeBtn { position:fixed; right:12px; bottom:112px; width:44px; height:44px; border-radius:50%; font-size:20px; padding:0; z-index:6; background:rgba(10,14,24,.82); }
   #attr { position:fixed; right:6px; bottom:4px; font-size:10.5px; color:#cfd6e4; opacity:.8; z-index:5; }
   #attr a { color:inherit; }
   /* Start-Overlay */
@@ -64,6 +102,14 @@
     #player { bottom:22px; }
     #toggleSide { display:inline-block; float:right; padding:3px 9px; }
     #vol { display:none; }
+    #side { max-height:58%; }
+    #side header { padding:10px 12px 6px; }
+    #side h1 { font-size:16px; }
+    #search { margin-top:8px; padding:8px 10px; }
+    .row { margin-top:6px; flex-wrap:nowrap; }
+    .row button { padding:6px 9px; font-size:13.5px; white-space:nowrap; }
+    #player { bottom:24px; }
+    #attr { white-space:nowrap; }
   }
 </style>
 </head>
@@ -71,11 +117,13 @@
 <div id="loadBar"></div>
 <div id="globe"></div>
 <div id="cross"></div>
+<button id="modeBtn" title="Nachtansicht">🌙</button>
 
 <div id="side" class="panel">
   <header>
     <button id="toggleSide" title="Liste ein-/ausklappen">☰</button>
     <h1>📻 Radio-Globus</h1>
+    <div id="tagline">Alle Radiosender in einer App – von Thomas</div>
     <div id="count">Lade Sender …</div>
     <input id="search" type="search" placeholder="Stadt, Land oder Sender suchen …" autocomplete="off">
     <div class="row">
@@ -83,10 +131,12 @@
     </div>
     <div class="row">
       <button id="randomBtn">🎲 Zufall</button>
+      <button id="favBtn">❤️ Favoriten</button>
       <button id="spinBtn">🌍 Drehen</button>
     </div>
   </header>
-  <div id="genres"></div>
+  <div id="genres"><button id="genreBtn"><span id="genreLabel">🎵 Musikrichtung: Alle</span><span>▾</span></button>
+    <button id="langBtn"><span id="langLabel">🗣️ Sprache: Alle</span><span>▾</span></button></div>
   <div id="listTitle">Sender hier</div>
   <div id="list"></div>
 </div>
@@ -99,7 +149,62 @@
     <div id="sStatus"></div>
   </div>
   <input id="vol" type="range" min="0" max="1" step="0.01" value="0.8" title="Lautstärke">
+  <button id="clockBtn" class="heart" title="Timer & Wecker">⏰</button>
+  <button id="favPlayer" class="heart" title="Zu Favoriten hinzufügen">♡</button>
   <button id="playBtn" title="Play/Pause">▶</button>
+</div>
+
+<div id="clockModal" class="modal">
+  <div class="box panel">
+    <h3>💤 Einschlaf-Timer</h3>
+    <p class="hint">Das Radio wird nach der gewählten Zeit langsam leiser und geht aus.</p>
+    <div class="chips" id="sleepChips"></div>
+    <div class="stat" id="sleepStat"></div>
+    <hr>
+    <h3>⏰ Wecker</h3>
+    <p class="hint">Weckt dich mit einem Sender, der langsam lauter wird. Wichtig: Diese Seite muss geöffnet bleiben und das Gerät am Ladekabel hängen. Der Bildschirm bleibt dann an (gedimmt geht).</p>
+    <label class="l" for="alarmTime">Uhrzeit</label>
+    <input type="time" id="alarmTime" value="07:00">
+    <label class="l" for="alarmStation">Sender</label>
+    <select id="alarmStation"></select>
+    <div class="btnrow">
+      <button id="alarmSet" class="primary">Wecker stellen</button>
+      <button id="alarmOff">Wecker aus</button>
+      <button id="alarmTest">Testen</button>
+    </div>
+    <div class="stat" id="alarmStat"></div>
+    <hr>
+    <div class="btnrow"><button id="clockClose">Schließen</button></div>
+  </div>
+</div>
+
+<div id="genreModal" class="modal">
+  <div class="box panel">
+    <h3>🎵 Musikrichtung wählen</h3>
+    <p class="hint">Der Globus zeigt dann nur noch Sender dieser Richtung.</p>
+    <div id="genreGrid"></div>
+    <hr>
+    <div class="btnrow"><button id="genreClose">Schließen</button></div>
+  </div>
+</div>
+
+<div id="langModal" class="modal">
+  <div class="box panel">
+    <h3>🗣️ Sprache wählen</h3>
+    <p class="hint">Zum Sprachenlernen: Sprache wählen und dazu bei „Musikrichtung“ <b>Nachrichten</b> oder <b>Talk</b>. Die Angaben stammen von den Sendern selbst und sind nicht immer genau.</p>
+    <div id="langGrid"></div>
+    <hr>
+    <div class="btnrow"><button id="langClose">Schließen</button></div>
+  </div>
+</div>
+
+<div id="wake">
+  <div>
+    <div class="t" id="wakeTime">07:00</div>
+    <div class="n" id="wakeName">Guten Morgen!</div>
+    <button id="wakeStop">Aus</button>
+    <button id="wakeSnooze">Schlummern (9 Min.)</button>
+  </div>
 </div>
 
 <div id="start">
@@ -110,7 +215,7 @@
   </div>
 </div>
 
-<div id="attr">Erdbild: <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA Earth Observatory / GIBS</a> (Black Marble) · Sender: <a href="https://www.radio-browser.info" target="_blank" rel="noopener">radio-browser.info</a></div>
+<div id="attr">Erdbild: <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA</a> · Grenzen/Städte: <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> · Sender: <a href="https://www.radio-browser.info" target="_blank" rel="noopener">radio-browser.info</a></div>
 
 <audio id="audio" preload="none"></audio>
 
@@ -148,6 +253,8 @@
     ['Techno',             ['techno', 'minimal', 'hardstyle', 'tech house', 'rave', 'schranz', 'hardtechno']],
     ['Wave',               ['=wave', 'new wave', 'newwave', 'synthpop', 'synth pop', 'synth-pop', 'synthwave', 'coldwave', 'neue deutsche welle', '=ndw']],
     ['Weltmusik/Folk',     ['folk', '=world', 'world music', 'weltmusik', 'ethnic', 'latin', 'reggae', 'african', 'celtic', 'traditional', 'salsa', 'flamenco', 'country', 'bluegrass']],
+    ['Nachrichten',        ['news', 'nachrichten', '=info', 'information', 'noticias', 'actualit', 'notizie', 'nieuws', 'новости']],
+    ['Talk',               ['talk', 'spoken', 'wortprogramm', '=wort', 'comedy', 'kabarett', 'podcast', 'interview', 'discussion', 'culture', 'kultur', 'public radio', '=sport', '=sports', 'hörspiel', 'audiobook', 'hörbuch']],
     ['Sonstiges',          []],
     ['Depeche Mode',       ['depeche']],
     ['Schwarze Szene',     ['schwarze szene', 'gothic', '=goth', 'darkwave', 'dark wave', 'ebm', 'industrial', 'new wave', 'coldwave', 'post-punk', 'postpunk', 'neofolk', 'dark electro', 'depeche', 'deathrock', 'aggrotech', 'futurepop']],
@@ -172,13 +279,65 @@
   let genre = -1;          // -1 = alle Genres
   let active = stations;   // aktuell sichtbare Sender
 
+  // ---------- Sprachen ----------
+  const LANG_DE = { german:'Deutsch', english:'Englisch', spanish:'Spanisch', french:'Französisch', italian:'Italienisch',
+    portuguese:'Portugiesisch', dutch:'Niederländisch', russian:'Russisch', polish:'Polnisch', turkish:'Türkisch', greek:'Griechisch',
+    arabic:'Arabisch', chinese:'Chinesisch', japanese:'Japanisch', korean:'Koreanisch', swedish:'Schwedisch',
+    norwegian:'Norwegisch', danish:'Dänisch', finnish:'Finnisch', czech:'Tschechisch', hungarian:'Ungarisch', romanian:'Rumänisch',
+    croatian:'Kroatisch', serbian:'Serbisch', ukrainian:'Ukrainisch', hindi:'Hindi', indonesian:'Indonesisch', thai:'Thailändisch',
+    vietnamese:'Vietnamesisch', hebrew:'Hebräisch', persian:'Persisch', farsi:'Persisch', bulgarian:'Bulgarisch', slovak:'Slowakisch',
+    slovenian:'Slowenisch', catalan:'Katalanisch', latin:'Latein', esperanto:'Esperanto', bosnian:'Bosnisch', albanian:'Albanisch',
+    lithuanian:'Litauisch', latvian:'Lettisch', estonian:'Estnisch', icelandic:'Isländisch', irish:'Irisch', welsh:'Walisisch',
+    tamil:'Tamil', urdu:'Urdu', bengali:'Bengalisch', malay:'Malaiisch', filipino:'Filipino', tagalog:'Filipino', swahili:'Suaheli',
+    macedonian:'Mazedonisch', basque:'Baskisch', galician:'Galicisch', afrikaans:'Afrikaans', kurdish:'Kurdisch', armenian:'Armenisch',
+    georgian:'Georgisch', luxembourgish:'Luxemburgisch', frisian:'Friesisch', 'low german':'Plattdeutsch', plattdeutsch:'Plattdeutsch' };
+  const LANG_ALIAS = { deutsch:'german', 'español':'spanish', espanol:'spanish', 'français':'french', francais:'french',
+    italiano:'italian', 'português':'portuguese', portugues:'portuguese', 'brazilian portuguese':'portuguese', nederlands:'dutch',
+    'русский':'russian', polski:'polish', 'türkçe':'turkish', 'american english':'english', 'british english':'english', mandarin:'chinese' };
+  function parseLangs(str) {
+    return [...new Set((str || '').toLowerCase().split(/[,;\/]+/).map(l => l.trim()).filter(Boolean).map(l => LANG_ALIAS[l] || l))];
+  }
+  const langName = l => LANG_DE[l] || l.charAt(0).toUpperCase() + l.slice(1);
+  let lang = '';   // '' = alle Sprachen
+
   function applyGenre() {
-    active = genre < 0 ? stations : stations.filter(s => s.g & (1 << genre));
+    stations.forEach(s => { if (!s.langs) s.langs = []; });
+    active = stations.filter(s => (genre < 0 || (s.g & (1 << genre))) && (!lang || s.langs.includes(lang)));
+  }
+
+  function renderLangs() {
+    const counts = {};
+    stations.forEach(s => (s.langs || []).forEach(l => counts[l] = (counts[l] || 0) + 1));
+    const top = Object.entries(counts).filter(([l]) => l.length > 1).sort((a, b) => b[1] - a[1]).slice(0, 44);
+    const box = $('langGrid'); box.innerHTML = '';
+    [['', 'Alle Sprachen', stations.length], ...top.map(([l, n]) => [l, langName(l), n])].forEach(([code, label, n], k) => {
+      const b = document.createElement('button');
+      b.className = 'g' + (code === lang ? ' on' : '');
+      b.style.background = PASTELL[k % PASTELL.length];
+      b.textContent = `${label} (${n.toLocaleString('de-DE')})`;
+      b.onclick = () => { lang = code; $('langModal').classList.remove('open'); filterChanged(); };
+      box.appendChild(b);
+    });
+  }
+
+  function filterChanged() {
+    renderGenres();
+    $('langLabel').textContent = '🗣️ Sprache: ' + (lang ? langName(lang) : 'Alle');
+    applyGenre();
+    updatePoints();
+    updateCount();
+    $('search').value = '';
+    // Läuft ein unpassender Sender, wird an der Stelle neu eingestellt
+    if (current && !active.some(s => s.id === current.id)) { group = []; tune(true); }
+    else renderList();
   }
 
   function renderGenres() {
-    const box = $('genres');
+    const box = $('genreGrid');
     box.innerHTML = '';
+    const lblIdx = genre + 1;
+    $('genreLabel').textContent = '🎵 Musikrichtung: ' + (genre < 0 ? 'Alle' : GENRES[genre][0]);
+    $('genreBtn').style.background = PASTELL[lblIdx % PASTELL.length];
     [['Alle', -1], ...GENRES.map((g, i) => [g[0], i])].forEach(([label, i], k) => {
       const b = document.createElement('button');
       b.className = 'g' + (i === genre ? ' on' : '');
@@ -186,14 +345,8 @@
       b.textContent = label;
       b.onclick = () => {
         genre = i;
-        renderGenres();
-        applyGenre();
-        updatePoints();
-        updateCount();
-        $('search').value = '';
-        // Läuft gerade ein Sender aus einem anderen Genre? Dann an der Stelle neu einstellen.
-        if (current && genre >= 0 && !(current.g & (1 << genre))) { group = []; tune(true); }
-        else renderList();
+        $('genreModal').classList.remove('open');
+        filterChanged();
       };
       box.appendChild(b);
     });
@@ -201,7 +354,10 @@
 
   function updateCount(loading) {
     const n = active.length.toLocaleString('de-DE');
-    $('count').textContent = (genre < 0 ? `${n} Sender weltweit` : `${n} Sender im Genre „${GENRES[genre][0]}“`) + (loading ? ' … lädt weiter' : '');
+    const parts = [];
+    if (genre >= 0) parts.push(GENRES[genre][0]);
+    if (lang) parts.push(langName(lang));
+    $('count').textContent = (parts.length ? `${n} Sender · ${parts.join(' · ')}` : `${n} Sender weltweit`) + (loading ? ' … lädt weiter' : '');
   }
 
   async function getJSON(path) {
@@ -233,6 +389,7 @@
         country: s.country || '', cc: s.countrycode || '', state: s.state || '',
         tags: (s.tags || '').split(',').slice(0, 3).join(', '),
         g: genreMask((s.tags || '').toLowerCase(), (s.name || '').toLowerCase()),
+        langs: parseLangs(s.language),
         fav: s.favicon || '', codec: s.codec || '', br: s.bitrate || 0
       });
       added++;
@@ -263,30 +420,79 @@
   }
 
   // ---------- Globus ----------
-  const NIGHT_TILES = (x, y, l) =>
-    `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/${l}/${y}/${x}.png`;
+  const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/';
+  const NIGHT_TILES = (x, y, l) => `${GIBS}VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/${l}/${y}/${x}.png`;
+  // Tagesbild (NASA Blue Marble): mehrere mögliche Adressen, die erste funktionierende wird genommen
+  const DAY_CANDIDATES = [
+    (x, y, l) => `${GIBS}BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/${l}/${y}/${x}.jpeg`,
+    (x, y, l) => `${GIBS}BlueMarble_ShadedRelief_Bathymetry/default/default/GoogleMapsCompatible_Level8/${l}/${y}/${x}.jpeg`,
+    (x, y, l) => `${GIBS}BlueMarble_NextGeneration/default/GoogleMapsCompatible_Level8/${l}/${y}/${x}.jpeg`,
+    (x, y, l) => `${GIBS}BlueMarble_NextGeneration/default/default/GoogleMapsCompatible_Level8/${l}/${y}/${x}.jpeg`,
+  ];
+  const DAY_FALLBACK = 'https://unpkg.com/three-globe@2.31.0/example/img/earth-blue-marble.jpg';
+  const NIGHT_FALLBACK = 'https://unpkg.com/three-globe@2.31.0/example/img/earth-night.jpg';
+  let mode = 'day';
+  try { mode = localStorage.getItem('radioGlobusAnsicht') || 'day'; } catch (e) {}
   const globe = Globe()($('globe'))
-    // Erde bei Nacht (NASA Black Marble) als Kacheln: wird beim Hineinzoomen immer schärfer
-    .globeTileEngineUrl(NIGHT_TILES).globeTileEngineMaxLevel(8)
+    .globeTileEngineMaxLevel(8)
     .backgroundImageUrl('https://unpkg.com/three-globe@2.31.0/example/img/night-sky.png')
     .atmosphereColor('#5dffb0').atmosphereAltitude(0.18)
     .pointLat('lat').pointLng('lng')
-    .pointColor(() => '#5dffb0')
+    .pointColor(() => mode === 'day' ? '#ff3b30' : '#5dffb0')
     .pointAltitude(0.004).pointRadius(0.07)
     .pointsMerge(true)
-    .ringsData([]).ringColor(() => t => `rgba(93,255,176,${1 - t})`)
+    .ringsData([]).ringColor(() => t => mode === 'day' ? `rgba(255,59,48,${1 - t})` : `rgba(93,255,176,${1 - t})`)
     .ringMaxRadius(2.2).ringPropagationSpeed(2).ringRepeatPeriod(900);
 
-  // Falls die NASA-Kacheln nicht laden: auf das bisherige Nachtbild zurückfallen
-  (() => {
-    const test = new Image();
-    test.crossOrigin = 'anonymous';
-    test.onerror = () => globe.globeTileEngineUrl(null)
-      .globeImageUrl('https://unpkg.com/three-globe@2.31.0/example/img/earth-night.jpg');
-    test.src = NIGHT_TILES(0, 0, 0);
-  })();
+  // Kachel-Adresse prüfen; wenn keine lädt, ein einzelnes Erdbild verwenden
+  function tryTiles(cands, fallback, done) {
+    const fn = cands[0];
+    if (!fn) { globe.globeTileEngineUrl(null).globeImageUrl(fallback); return done && done(null); }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => { globe.globeImageUrl(null).globeTileEngineClearCache().globeTileEngineUrl(fn); done && done(fn); };
+    img.onerror = () => tryTiles(cands.slice(1), fallback, done);
+    img.src = fn(1, 0, 1);
+  }
+  let dayTiles = null;
+  function applyMode() {
+    try { localStorage.setItem('radioGlobusAnsicht', mode); } catch (e) {}
+    $('modeBtn').textContent = mode === 'day' ? '🌙' : '☀️';
+    $('modeBtn').title = mode === 'day' ? 'Nachtansicht' : 'Tagesansicht';
+    if (mode === 'day') {
+      globe.atmosphereColor('#9cc9ff');
+      if (dayTiles) tryTiles([dayTiles], DAY_FALLBACK);
+      else tryTiles(DAY_CANDIDATES, DAY_FALLBACK, fn => { dayTiles = fn; });
+    } else {
+      globe.atmosphereColor('#5dffb0');
+      tryTiles([NIGHT_TILES], NIGHT_FALLBACK);
+    }
+    globe.pointsData(globe.pointsData()); // Punktfarbe neu anwenden
+    globe.labelColor(() => mode === 'day' ? 'rgba(255,255,255,0.95)' : 'rgba(255,236,200,0.9)');
+  }
+
+  // Ländergrenzen und große Städte (Natural Earth, gemeinfrei)
+  globe
+    .polygonCapColor(() => 'rgba(0,0,0,0)').polygonSideColor(() => 'rgba(0,0,0,0)')
+    .polygonStrokeColor(() => 'rgba(255,255,255,0.45)').polygonAltitude(0.0015)
+    .labelLat(d => d.lat).labelLng(d => d.lng).labelText(d => d.name)
+    .labelSize(d => d.big ? 0.55 : 0.4).labelDotRadius(d => d.big ? 0.18 : 0.12)
+    .labelAltitude(0.004).labelResolution(2);
+  fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json').then(r => r.json()).then(topo => {
+    if (window.topojson) globe.polygonsData(topojson.feature(topo, topo.objects.countries).features);
+  }).catch(() => {});
+  fetch('https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@v5.1.2/geojson/ne_110m_populated_places.geojson')
+    .then(r => r.json()).then(geo => {
+      const cities = geo.features.map(f => {
+        const p = f.properties || {}, c = f.geometry && f.geometry.coordinates;
+        const pop = +(p.POP_MAX || p.pop_max || 0);
+        return c && { name: p.NAME_DE || p.name_de || p.NAME || p.name, lat: c[1], lng: c[0], big: pop > 5e6 };
+      }).filter(c => c && c.name);
+      globe.labelsData(cities);
+    }).catch(() => {});
 
   const ctrl = globe.controls();
+  setTimeout(applyMode, 0);
   ctrl.autoRotate = true; ctrl.autoRotateSpeed = 0.35;
   ctrl.enableDamping = true;
   globe.pointOfView({ lat: 51, lng: 10, altitude: 2.2 }, 0); // Start über Deutschland
@@ -338,7 +544,8 @@
       img.src = s.fav;
     }
     globe.ringsData([{ lat: s.lat, lng: s.lng }]);
-    renderList();
+    if (showingFavs) showFavs(); else renderList();
+    updateFavPlayer();
     if (!started) return;
     setStatus('Verbinde …');
     audio.src = s.url;
@@ -370,8 +577,231 @@
   };
   $('vol').oninput = e => audio.volume = +e.target.value;
 
+  function updateFavPlayer() {
+    const h = $('favPlayer'), on = isFav(current);
+    h.textContent = on ? '♥' : '♡'; h.classList.toggle('on', on);
+  }
+  // ---------- Favoriten (nur auf diesem Gerät gespeichert) ----------
+  const FAV_KEY = 'radioGlobusFavoriten';
+  let favs = [];
+  try { favs = JSON.parse(localStorage.getItem(FAV_KEY)) || []; } catch (e) { favs = []; }
+  let showingFavs = false;
+  const isFav = s => s && favs.some(f => f.id === s.id);
+  function saveFavs() { try { localStorage.setItem(FAV_KEY, JSON.stringify(favs)); } catch (e) {} }
+  function toggleFav(s) {
+    if (!s) return;
+    if (isFav(s)) favs = favs.filter(f => f.id !== s.id);
+    else favs.unshift({ id: s.id, name: s.name, lat: s.lat, lng: s.lng, url: s.url, country: s.country, cc: s.cc,
+                        state: s.state, tags: s.tags, fav: s.fav, codec: s.codec, br: s.br, g: s.g });
+    saveFavs();
+    updateFavUI();
+  }
+  function updateFavUI() {
+    const h = $('favPlayer'), on = isFav(current);
+    h.textContent = on ? '♥' : '♡';
+    h.classList.toggle('on', on);
+    h.title = on ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen';
+    $('favBtn').textContent = `❤️ Favoriten (${favs.length})`;
+    $('favBtn').classList.toggle('on', showingFavs);
+    if (showingFavs) showFavs(); else renderList();
+  }
+  function showFavs() {
+    showingFavs = true;
+    $('favBtn').classList.add('on');
+    renderList(favs, favs.length ? `Meine Favoriten (${favs.length})` : 'Noch keine Favoriten – tippe beim Sender auf ♡');
+  }
+  $('favPlayer').onclick = () => toggleFav(current);
+  $('favBtn').onclick = () => {
+    if (showingFavs) { showingFavs = false; $('favBtn').classList.remove('on'); renderList(); }
+    else showFavs();
+  };
+
+  // ---------- Einschlaf-Timer ----------
+  const pad = n => String(n).padStart(2, '0');
+  let sleepEnd = 0, fading = false;
+  function renderSleepChips() {
+    const box = $('sleepChips'); box.innerHTML = '';
+    [['Aus', 0], ['10 Min.', 10], ['20 Min.', 20], ['30 Min.', 30], ['40 Min.', 40], ['50 Min.', 50]].forEach(([label, min], k) => {
+      const b = document.createElement('button');
+      b.className = 'chip' + (min === (sleepEnd ? sleepChoice : 0) ? ' on' : '');
+      b.style.background = PASTELL[k % PASTELL.length];
+      b.textContent = label;
+      b.onclick = () => { setSleep(min); };
+      box.appendChild(b);
+    });
+  }
+  let sleepChoice = 0;
+  function setSleep(min) {
+    sleepChoice = min;
+    sleepEnd = min ? Date.now() + min * 60000 : 0;
+    if (min && audio.paused && current) $('playBtn').click();
+    renderSleepChips(); tickClock();
+  }
+  function fadeOutAndStop() {
+    fading = true;
+    const start = audio.volume, steps = 30;
+    let i = 0;
+    const t = setInterval(() => {
+      i++;
+      audio.volume = Math.max(0, start * (1 - i / steps));
+      if (i >= steps) {
+        clearInterval(t);
+        audio.pause();
+        audio.volume = +$('vol').value;
+        fading = false;
+        setStatus('💤 Timer abgelaufen – gute Nacht');
+      }
+    }, 1000);
+  }
+
+  // ---------- Wecker ----------
+  const ALARM_KEY = 'radioGlobusWecker';
+  let alarm = null; // {time:'07:00', station:{...}, at:timestamp}
+  let wakeLock = null, ringing = false, beepCtx = null, beepTimer = null;
+  try { alarm = JSON.parse(localStorage.getItem(ALARM_KEY)); } catch (e) {}
+  function saveAlarm() { try { alarm ? localStorage.setItem(ALARM_KEY, JSON.stringify(alarm)) : localStorage.removeItem(ALARM_KEY); } catch (e) {} }
+
+  function nextAt(time) {
+    const [h, m] = time.split(':').map(Number);
+    const d = new Date(); d.setHours(h, m, 0, 0);
+    if (d.getTime() <= Date.now() + 5000) d.setDate(d.getDate() + 1);
+    return d.getTime();
+  }
+  function stationChoices() {
+    const list = [];
+    if (current) list.push(current);
+    favs.forEach(f => { if (!list.some(x => x.id === f.id)) list.push(f); });
+    return list;
+  }
+  function fillAlarmSelect() {
+    const sel = $('alarmStation'); sel.innerHTML = '';
+    const list = stationChoices();
+    if (alarm && alarm.station && !list.some(x => x.id === alarm.station.id)) list.unshift(alarm.station);
+    if (!list.length) { const o = new Option('Erst einen Sender abspielen oder als Favorit merken', ''); sel.add(o); sel.disabled = true; return; }
+    sel.disabled = false;
+    list.forEach(s => sel.add(new Option(`${isFav(s) ? '♥ ' : ''}${s.name} – ${place(s)}`, s.id)));
+    sel.value = alarm && alarm.station ? alarm.station.id : (current ? current.id : list[0].id);
+  }
+  async function keepAwake(on) {
+    try {
+      if (on && 'wakeLock' in navigator && !wakeLock) {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+    } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { if (alarm) keepAwake(true); tickClock(); }
+  });
+  function setAlarm() {
+    const id = $('alarmStation').value;
+    const st = stationChoices().concat(alarm && alarm.station ? [alarm.station] : []).find(x => x.id === id);
+    if (!st) { $('alarmStat').textContent = 'Bitte zuerst einen Sender auswählen.'; return; }
+    const time = $('alarmTime').value || '07:00';
+    const { id: _i, name, lat, lng, url, country, cc, state, tags, fav, codec, br, g } = st;
+    alarm = { time, at: nextAt(time), station: { id: _i, name, lat, lng, url, country, cc, state, tags, fav, codec, br, g } };
+    saveAlarm(); keepAwake(true); tickClock();
+    // Audio jetzt (durch den Klick) freischalten, damit der Wecker später abspielen darf
+    if (audio.paused) { const v = audio.volume; audio.muted = true; audio.src = st.url; audio.play().then(() => { audio.pause(); audio.muted = false; audio.volume = v; }).catch(() => { audio.muted = false; }); }
+  }
+  function alarmOff() { alarm = null; saveAlarm(); keepAwake(false); tickClock(); }
+
+  function beep(on) {
+    if (!on) { clearInterval(beepTimer); beepTimer = null; return; }
+    try {
+      beepCtx = beepCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const one = () => {
+        const o = beepCtx.createOscillator(), gn = beepCtx.createGain();
+        o.frequency.value = 880; o.connect(gn); gn.connect(beepCtx.destination);
+        gn.gain.setValueAtTime(0.25, beepCtx.currentTime);
+        gn.gain.exponentialRampToValueAtTime(0.001, beepCtx.currentTime + 0.4);
+        o.start(); o.stop(beepCtx.currentTime + 0.4);
+      };
+      one(); beepTimer = setInterval(one, 900);
+    } catch (e) {}
+  }
+  function ring(st, test) {
+    ringing = true;
+    const target = +$('vol').value || 0.8;
+    $('wakeTime').textContent = new Date().toTimeString().slice(0, 5);
+    $('wakeName').textContent = (test ? 'Test: ' : 'Guten Morgen! ') + st.name;
+    $('wake').classList.add('open');
+    $('wakeSnooze').style.display = test ? 'none' : '';
+    sleepEnd = 0; sleepChoice = 0;
+    audio.volume = 0.05;
+    let failed = false;
+    const onErr = () => { if (!failed && ringing) { failed = true; beep(true); } };
+    audio.addEventListener('error', onErr, { once: true });
+    flyTo(st, true);
+    play(st, [st]);
+    audio.play().catch(onErr);
+    // Sanft lauter werden über 60 Sekunden
+    let i = 0;
+    const ramp = setInterval(() => {
+      if (!ringing) return clearInterval(ramp);
+      i++; audio.volume = Math.min(target, 0.05 + (target - 0.05) * i / 60);
+      if (i >= 60) clearInterval(ramp);
+    }, 1000);
+    // Falls nach 15 Sekunden immer noch nichts läuft: Piepton
+    setTimeout(() => { if (ringing && (audio.paused || audio.readyState < 2)) beep(true); }, 15000);
+  }
+  function stopRing(snooze) {
+    ringing = false; beep(false);
+    $('wake').classList.remove('open');
+    audio.pause(); audio.volume = +$('vol').value;
+    if (alarm) {
+      if (snooze) alarm.at = Date.now() + 9 * 60000;
+      else alarm.at = nextAt(alarm.time); // morgen zur selben Zeit wieder
+      saveAlarm();
+    }
+    tickClock();
+  }
+  $('wakeStop').onclick = () => stopRing(false);
+  $('wakeSnooze').onclick = () => stopRing(true);
+  $('alarmSet').onclick = setAlarm;
+  $('alarmOff').onclick = alarmOff;
+  $('alarmTest').onclick = () => {
+    const id = $('alarmStation').value, st = stationChoices().find(x => x.id === id) || (alarm && alarm.station);
+    if (!st) { $('alarmStat').textContent = 'Bitte zuerst einen Sender auswählen.'; return; }
+    $('clockModal').classList.remove('open');
+    ring(st, true);
+  };
+  $('clockBtn').onclick = () => {
+    fillAlarmSelect(); renderSleepChips();
+    if (alarm) $('alarmTime').value = alarm.time;
+    $('clockModal').classList.add('open'); tickClock();
+  };
+  $('clockClose').onclick = () => $('clockModal').classList.remove('open');
+  $('clockModal').onclick = e => { if (e.target.id === 'clockModal') $('clockModal').classList.remove('open'); };
+
+  function tickClock() {
+    const now = Date.now();
+    // Timer
+    if (sleepEnd) {
+      const left = Math.max(0, sleepEnd - now);
+      $('sleepStat').textContent = `💤 Radio geht aus in ${Math.floor(left / 60000)}:${pad(Math.floor(left / 1000) % 60)}`;
+      if (left <= 0 && !fading) { sleepEnd = 0; sleepChoice = 0; renderSleepChips(); if (!audio.paused) fadeOutAndStop(); }
+    } else $('sleepStat').textContent = '';
+    // Wecker
+    if (alarm) {
+      if (!ringing && now >= alarm.at) {
+        if (now - alarm.at < 3 * 3600000) ring(alarm.station, false);   // nicht nachträglich stundenlang zu spät klingeln
+        else { alarm.at = nextAt(alarm.time); saveAlarm(); }
+      }
+      const d = new Date(alarm.at);
+      const tomorrow = d.getDate() !== new Date().getDate();
+      $('alarmStat').textContent = `⏰ Wecker gestellt: ${tomorrow ? 'morgen' : 'heute'} ${pad(d.getHours())}:${pad(d.getMinutes())} Uhr · ${alarm.station.name}`;
+    } else $('alarmStat').textContent = '';
+    $('clockBtn').classList.toggle('on', !!(alarm || sleepEnd));
+  }
+  setInterval(tickClock, 1000);
+  if (alarm) {
+    if (Date.now() - alarm.at > 3 * 3600000) { alarm.at = nextAt(alarm.time); saveAlarm(); }
+  }
+
   // ---------- Liste ----------
   function renderList(items = group, title) {
+    if (items !== favs) { showingFavs = false; $('favBtn').classList.remove('on'); }
     $('listTitle').textContent = title || (items.length ? `Sender hier (${items.length})` : 'Sender hier');
     const list = $('list');
     list.innerHTML = '';
@@ -381,9 +811,20 @@
       el.innerHTML = `<div><div class="n"></div><div class="m"></div></div>`;
       el.querySelector('.n').textContent = s.name;
       el.querySelector('.m').textContent = place(s) + (s.br ? ` · ${s.br} kbit/s` : '');
+      const h = document.createElement('button');
+      h.className = 'heart' + (isFav(s) ? ' on' : '');
+      h.textContent = isFav(s) ? '♥' : '♡';
+      h.title = isFav(s) ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen';
+      h.onclick = e => { e.stopPropagation(); toggleFav(s); };
+      el.appendChild(h);
       el.onclick = () => {
-        if (items !== group) { flyTo(s, true); play(s, stationsNear(s.lat, s.lng, 50)); }
-        else play(s);
+        if (items !== group) {
+          flyTo(s, true);
+          const near = stationsNear(s.lat, s.lng, 50);
+          const keep = items === favs;
+          play(s, near.some(x => x.id === s.id) ? near : [s, ...near]);
+          if (keep) showFavs();
+        } else play(s);
       };
       list.appendChild(el);
     }
@@ -459,12 +900,21 @@
   $('startBtn').onclick = () => {
     started = true;
     $('start').remove();
+    if (alarm) keepAwake(true);
     // Audio-Freigabe durch Nutzerklick (Browser-Autoplay-Regeln)
     audio.play().catch(() => {});
     if (current) play(current); else if (active.length) { stopSpin(); tune(); }
   };
 
+  $('genreBtn').onclick = () => $('genreModal').classList.add('open');
+  $('langBtn').onclick = () => { renderLangs(); $('langModal').classList.add('open'); };
+  $('langClose').onclick = () => $('langModal').classList.remove('open');
+  $('langModal').onclick = e => { if (e.target.id === 'langModal') $('langModal').classList.remove('open'); };
+  $('modeBtn').onclick = () => { mode = mode === 'day' ? 'night' : 'day'; applyMode(); };
+  $('genreClose').onclick = () => $('genreModal').classList.remove('open');
+  $('genreModal').onclick = e => { if (e.target.id === 'genreModal') $('genreModal').classList.remove('open'); };
   renderGenres();
+  $('favBtn').textContent = `❤️ Favoriten (${favs.length})`;
   loadAll();
 })();
 </script>
