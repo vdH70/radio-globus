@@ -86,6 +86,11 @@
   #wakeStop { background:#1d2230; color:#fff; }
   #wakeSnooze { background:#fff; color:#1d2230; }
   #clockTop.on { background:#fff2bf; color:#2a2410; }
+  .wa { background:#25d366; color:#fff; border:none; border-radius:999px; padding:5px 9px; font-size:12.5px; font-weight:700; flex:none; margin-right:2px; }
+  .wa:hover { background:#1ebe5a; }
+  .listAction { display:flex; gap:6px; flex-wrap:wrap; padding:4px 8px 8px; }
+  .listAction button { font-size:13.5px; padding:7px 11px; }
+  .listAction .wa { font-size:13.5px; padding:8px 13px; }
   #favBtn.on { background:#ffd6e0; color:#2a1720; }
   /* Genres: zwei Reihen, seitlich wischbar, Pastellfarben im Wechsel */
   #genres { flex:none; padding:2px 14px 10px; }
@@ -341,7 +346,7 @@
     applyGenre();
     updatePoints();
     updateCount();
-    $('search').value = '';
+    $('search').value = ''; searchMode = false;
     // Läuft ein unpassender Sender, wird an der Stelle neu eingestellt
     if (current && !active.some(s => s.id === current.id)) { group = []; tune(true); }
     else renderList();
@@ -401,27 +406,61 @@
     throw lastErr;
   }
 
+  // Rohdaten der Datenbank in einen Sender umwandeln (null = unbrauchbar)
+  function toStation(s) {
+    let url = s.url_resolved || s.url;
+    if (!url) return null;
+    // Unverschlüsselte Streams werden auf https-Seiten blockiert – dann die https-Adresse versuchen
+    if (HTTPS_ONLY && url.startsWith('http:')) url = 'https:' + url.slice(5);
+    const lat = +s.geo_lat, lng = +s.geo_long;
+    const geo = s.geo_lat != null && s.geo_long != null && isFinite(lat) && isFinite(lng) && !(lat === 0 && lng === 0);
+    return {
+      id: s.stationuuid, name: (s.name || 'Unbenannt').trim(), lat: geo ? lat : null, lng: geo ? lng : null, geo, url,
+      hls: s.hls == 1, country: s.country || '', cc: s.countrycode || '', state: s.state || '',
+      tags: (s.tags || '').split(',').slice(0, 3).join(', '),
+      g: genreMask((s.tags || '').toLowerCase(), (s.name || '').toLowerCase()),
+      langs: parseLangs(s.language),
+      fav: s.favicon || '', codec: s.codec || '', br: s.bitrate || 0
+    };
+  }
   function addStations(raw) {
     let added = 0;
-    for (const s of raw) {
-      const lat = +s.geo_lat, lng = +s.geo_long;
-      const url = s.url_resolved || s.url;
-      if (!url || !isFinite(lat) || !isFinite(lng) || (lat === 0 && lng === 0)) continue;
-      if (s.hls == 1) continue;                       // HLS spielt nicht überall nativ
-      if (HTTPS_ONLY && !url.startsWith('https:')) continue;
-      if (seen.has(s.stationuuid)) continue;
-      seen.add(s.stationuuid);
-      stations.push({
-        id: s.stationuuid, name: (s.name || 'Unbenannt').trim(), lat, lng, url,
-        country: s.country || '', cc: s.countrycode || '', state: s.state || '',
-        tags: (s.tags || '').split(',').slice(0, 3).join(', '),
-        g: genreMask((s.tags || '').toLowerCase(), (s.name || '').toLowerCase()),
-        langs: parseLangs(s.language),
-        fav: s.favicon || '', codec: s.codec || '', br: s.bitrate || 0
-      });
+    for (const r of raw) {
+      if (seen.has(r.stationuuid)) continue;
+      const st = toStation(r);
+      if (!st || !st.geo) continue;
+      seen.add(r.stationuuid);
+      stations.push(st);
       added++;
     }
     return added;
+  }
+
+  // ---------- Abspielen inkl. HLS-Streams ----------
+  let hls = null;
+  function loadHlsJs() {
+    if (window.Hls) return Promise.resolve();
+    return new Promise((ok, fail) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js';
+      sc.onload = ok; sc.onerror = fail; document.head.appendChild(sc);
+    });
+  }
+  async function startStream(s) {
+    if (hls) { hls.destroy(); hls = null; }
+    // HLS: hls.js verwenden, wo möglich (zuverlässiger als die eingebaute Unterstützung); sonst nativ (iPhone)
+    if (s.hls) {
+      try {
+        await loadHlsJs();
+        if (window.Hls && Hls.isSupported()) {
+          hls = new Hls();
+          hls.loadSource(s.url);
+          hls.attachMedia(audio);
+          hls.on(Hls.Events.ERROR, (e, d) => { if (d.fatal) audio.dispatchEvent(new Event('error')); });
+        } else audio.src = s.url;
+      } catch (e) { audio.src = s.url; }
+    } else audio.src = s.url;
+    return audio.play();
   }
 
   async function loadAll() {
@@ -466,8 +505,8 @@
   ];
   const DAY_FALLBACK = 'https://unpkg.com/three-globe@2.31.0/example/img/earth-blue-marble.jpg';
   const NIGHT_FALLBACK = 'https://unpkg.com/three-globe@2.31.0/example/img/earth-night.jpg';
-  let mode = 'day';
-  try { mode = localStorage.getItem('radioGlobusAnsicht') || 'day'; } catch (e) {}
+  let mode = 'night';
+  try { mode = localStorage.getItem('radioGlobusAnsicht2') || 'night'; } catch (e) {}
   const globe = Globe()($('globe'))
     .globeTileEngineMaxLevel(8)
     .backgroundImageUrl('https://unpkg.com/three-globe@2.31.0/example/img/night-sky.png')
@@ -503,7 +542,7 @@
   }
   let dayTiles = null;
   function applyMode() {
-    try { localStorage.setItem('radioGlobusAnsicht', mode); } catch (e) {}
+    try { localStorage.setItem('radioGlobusAnsicht2', mode); } catch (e) {}
     $('modeBtn').textContent = mode === 'day' ? '🌙' : '☀️';
     $('modeBtn').title = mode === 'day' ? 'Nachtansicht' : 'Tagesansicht';
     if (mode === 'day') {
@@ -574,6 +613,10 @@
   }
 
   // ---------- Abspielen ----------
+  let searchMode = false;
+  let shared = [];        // per Link geschickte Sender
+  let pendingShared = null;
+  let showingShared = false, sharedTitle = '';
   let current = null, group = [], started = false, tryIdx = 0;
 
   function place(s) { return [s.state, s.country].filter(Boolean).join(', '); }
@@ -592,13 +635,12 @@
       img.onload = () => { logo.textContent = ''; logo.style.backgroundImage = `url("${s.fav}")`; };
       img.src = s.fav;
     }
-    globe.ringsData([{ lat: s.lat, lng: s.lng }]);
-    if (showingFavs) showFavs(); else renderList();
+    globe.ringsData(s.geo !== false && s.lat != null ? [{ lat: s.lat, lng: s.lng }] : []);
+    if (showingFavs) showFavs(); else if (showingShared) renderList(shared, sharedTitle); else if (!searchMode) renderList();
     updateFavPlayer();
     if (!started) return;
     setStatus('Verbinde …');
-    audio.src = s.url;
-    audio.play().catch(() => {});
+    startStream(s).catch(() => {});
     // Klick an die Datenbank melden (hilft der Community bei der Sortierung)
     fetch(`${api || SERVERS[0]}/json/url/${s.id}`).catch(() => {});
   }
@@ -620,8 +662,8 @@
   $('playBtn').onclick = () => {
     if (!current) return;
     if (audio.paused) {
-      if (!audio.src || audio.src === location.href) audio.src = current.url;
-      audio.play().catch(() => {});
+      if (!audio.src || audio.src === location.href) startStream(current).catch(() => {});
+      else audio.play().catch(() => {});
     } else audio.pause();
   };
   $('vol').oninput = e => audio.volume = +e.target.value;
@@ -654,6 +696,22 @@
     $('favBtn').classList.toggle('on', showingFavs);
     if (showingFavs) showFavs(); else renderList();
   }
+  // ---------- Per WhatsApp teilen ----------
+  const BASE = location.origin + location.pathname;
+  function openWhatsApp(text) {
+    const url = 'https://wa.me/?text=' + encodeURIComponent(text);
+    const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function shareStation(s) {
+    openWhatsApp(`📻 Hör mal rein: ${s.name}${place(s) ? ' (' + place(s) + ')' : ''}\n` +
+      `Im Radio-Globus – alle Radiosender in einer App, von Thomas:\n${BASE}?sender=${encodeURIComponent(s.id)}`);
+  }
+  function shareFavList(list) {
+    const names = list.slice(0, 15).map(s => '• ' + s.name).join('\n') + (list.length > 15 ? `\n… und ${list.length - 15} weitere` : '');
+    openWhatsApp(`❤️ Meine Lieblingssender im Radio-Globus (${list.length}):\n${names}\n\nHier anhören: ${BASE}?favs=${list.slice(0, 60).map(s => s.id).join(',')}`);
+  }
+
   function showFavs() {
     showingFavs = true;
     $('favBtn').classList.add('on');
@@ -781,9 +839,9 @@
     let failed = false;
     const onErr = () => { if (!failed && ringing) { failed = true; beep(true); } };
     audio.addEventListener('error', onErr, { once: true });
-    flyTo(st, true);
+    if (st.lat != null) flyTo(st, true);
     play(st, [st]);
-    audio.play().catch(onErr);
+    if (!started) startStream(st).catch(onErr);
     // Sanft lauter werden über 60 Sekunden
     let i = 0;
     const ramp = setInterval(() => {
@@ -854,24 +912,66 @@
   }
 
   // ---------- Liste ----------
+  // ---------- Geschickte Links öffnen (?sender=… oder ?favs=…) ----------
+  async function openSharedLink() {
+    const q = new URLSearchParams(location.search);
+    const ids = (q.get('favs') || q.get('sender') || '').split(',').map(x => x.trim()).filter(x => /^[0-9a-f-]{20,}$/i.test(x)).slice(0, 60);
+    if (!ids.length) return;
+    try {
+      const raw = await getJSON(`/json/stations/byuuid?uuids=${ids.join(',')}`, 15000);
+      shared = raw.map(toStation).filter(Boolean);
+    } catch (e) { return; }
+    if (!shared.length) return;
+    if (q.get('sender')) {
+      pendingShared = shared[0];
+      $('sName').textContent = shared[0].name;
+      $('sPlace').textContent = 'Geschickter Sender – tippe auf „Radio einschalten“';
+      if (started) { const st = pendingShared; pendingShared = null; if (st.lat != null) flyTo(st, true); play(st, [st]); }
+    }
+    sharedTitle = q.get('sender') ? 'Dir wurde ein Sender geschickt' : `Dir wurden ${shared.length} Sender geschickt`;
+    showMenu();
+    renderList(shared, sharedTitle);
+    clearTimeout(hideTimer);  // Menü offen lassen, damit man die Liste sieht
+  }
+
   function renderList(items = group, title) {
     if (items !== favs) { showingFavs = false; $('favBtn').classList.remove('on'); }
+    showingShared = items === shared;
     $('listTitle').textContent = title || (items.length ? `Sender hier (${items.length})` : 'Sender hier');
     const list = $('list');
     list.innerHTML = '';
+    if (items === favs && favs.length) {
+      const bar = document.createElement('div'); bar.className = 'listAction';
+      const w = document.createElement('button'); w.className = 'wa'; w.textContent = '📲 Ganze Liste per WhatsApp senden';
+      w.onclick = () => shareFavList(favs);
+      bar.appendChild(w); list.appendChild(bar);
+    }
+    if (items === shared && shared.length) {
+      const bar = document.createElement('div'); bar.className = 'listAction';
+      const add = document.createElement('button'); add.className = 'primary'; add.textContent = '❤️ Alle zu meinen Favoriten';
+      add.onclick = () => { shared.forEach(x => { if (!isFav(x)) toggleFav(x); }); showFavs(); };
+      bar.appendChild(add); list.appendChild(bar);
+    }
     for (const s of items.slice(0, 200)) {
       const el = document.createElement('div');
       el.className = 'item' + (current && s.id === current.id ? ' on' : '');
       el.innerHTML = `<div><div class="n"></div><div class="m"></div></div>`;
       el.querySelector('.n').textContent = s.name;
-      el.querySelector('.m').textContent = place(s) + (s.br ? ` · ${s.br} kbit/s` : '');
+      el.querySelector('.m').textContent = (place(s) || 'Ort unbekannt') + (s.lat == null ? ' · ohne Ort auf der Karte' : '') + (s.br ? ` · ${s.br} kbit/s` : '');
       const h = document.createElement('button');
       h.className = 'heart' + (isFav(s) ? ' on' : '');
       h.textContent = isFav(s) ? '♥' : '♡';
       h.title = isFav(s) ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen';
       h.onclick = e => { e.stopPropagation(); toggleFav(s); };
+      if (items === favs || items === shared) {
+        const w = document.createElement('button');
+        w.className = 'wa'; w.textContent = 'WhatsApp'; w.title = 'Diesen Sender per WhatsApp schicken';
+        w.onclick = e => { e.stopPropagation(); shareStation(s); };
+        el.appendChild(w);
+      }
       el.appendChild(h);
       el.onclick = () => {
+        if (items !== group && s.lat == null) { play(s, [s]); renderList(items, $('listTitle').textContent); return; }
         if (items !== group) {
           flyTo(s, true);
           const near = stationsNear(s.lat, s.lng, 50);
@@ -953,13 +1053,25 @@
   $('search').addEventListener('input', e => {
     clearTimeout(searchTimer);
     const q = e.target.value.trim().toLowerCase();
-    searchTimer = setTimeout(() => {
-      if (q.length < 2) { renderList(); return; }
-      const hits = active.filter(s =>
+    searchTimer = setTimeout(async () => {
+      if (q.length < 2) { searchMode = false; renderList(); return; }
+      searchMode = true;
+      const local = active.filter(s =>
         s.name.toLowerCase().includes(q) || s.state.toLowerCase().includes(q) ||
         s.country.toLowerCase().includes(q) || s.tags.toLowerCase().includes(q));
-      renderList(hits, `Suchergebnisse (${hits.length})`);
-    }, 200);
+      let hits = local;
+      renderList(hits, `Suchergebnisse (${hits.length}) – suche weiter …`);
+      // Zusätzlich die ganze Datenbank nach dem Sendernamen durchsuchen
+      try {
+        const raw = await getJSON(`/json/stations/search?name=${encodeURIComponent(q)}&hidebroken=true&order=clickcount&reverse=true&limit=60`, 12000);
+        if ($('search').value.trim().toLowerCase() !== q) return;   // inzwischen weitergetippt
+        const ids = new Set(local.map(s => s.id));
+        const more = raw.map(toStation).filter(s => s && !ids.has(s.id) &&
+          (genre < 0 || (s.g & (1 << genre))) && (!lang || s.langs.includes(lang)));
+        hits = local.concat(more);
+      } catch (e) {}
+      if ($('search').value.trim().toLowerCase() === q) renderList(hits, `Suchergebnisse (${hits.length})`);
+    }, 350);
   });
 
   // ---------- Menü am Handy automatisch einklappen ----------
@@ -1001,11 +1113,12 @@
   $('startBtn').onclick = () => {
     started = true;
     $('start').remove();
-    scheduleHide(3000);
+    if (showingShared) clearTimeout(hideTimer); else scheduleHide(3000);
     if (alarm) keepAwake(true);
     // Audio-Freigabe durch Nutzerklick (Browser-Autoplay-Regeln)
     audio.play().catch(() => {});
-    if (current) play(current); else if (active.length) { stopSpin(); tune(); }
+    if (pendingShared) { const st = pendingShared; pendingShared = null; stopSpin(); if (st.lat != null) flyTo(st, true); play(st, [st]); }
+    else if (current) play(current); else if (active.length && !showingShared) { stopSpin(); tune(); }
   };
 
   $('genreBtn').onclick = () => $('genreModal').classList.add('open');
@@ -1015,6 +1128,7 @@
   $('modeBtn').onclick = () => { mode = mode === 'day' ? 'night' : 'day'; applyMode(); };
   $('genreClose').onclick = () => $('genreModal').classList.remove('open');
   $('genreModal').onclick = e => { if (e.target.id === 'genreModal') $('genreModal').classList.remove('open'); };
+  openSharedLink();
   renderGenres();
   $('favBtn').textContent = `❤️ Favoriten (${favs.length})`;
   loadAll();
