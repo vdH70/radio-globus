@@ -39,6 +39,7 @@
   #list { min-height:60px; }
   #side h1 { font-size:17px; margin:0 0 2px; }
   #tagline { font-size:13px; font-weight:600; color:var(--acc); margin:-1px 0 3px; }
+  #errBox { display:none; font-size:12px; color:#ffb4b4; background:rgba(255,80,80,.12); border-radius:8px; padding:6px 8px; margin-top:6px; }
   #count { font-size:12px; opacity:.7; }
   #search { width:100%; margin-top:10px; padding:9px 11px; border-radius:10px; border:1px solid var(--line); background:#0d1220; color:inherit; font:inherit; }
   .row { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
@@ -135,7 +136,6 @@
 <div id="loadBar"></div>
 <div id="globe"></div>
 <div id="cross"><i class="arr" style="--r:0deg"><svg viewBox="0 0 20 30" width="20" height="30"><path d="M10 29 L1 15 H6.5 V1 H13.5 V15 H19 Z" fill="#ff3b30" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></i><i class="arr" style="--r:120deg"><svg viewBox="0 0 20 30" width="20" height="30"><path d="M10 29 L1 15 H6.5 V1 H13.5 V15 H19 Z" fill="#ff3b30" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></i><i class="arr" style="--r:240deg"><svg viewBox="0 0 20 30" width="20" height="30"><path d="M10 29 L1 15 H6.5 V1 H13.5 V15 H19 Z" fill="#ff3b30" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></i></div>
-<button id="modeBtn" title="Nachtansicht">🌙</button>
 
 <button id="menuPill">☰ Menü</button>
 <div id="side" class="panel">
@@ -144,6 +144,7 @@
     <h1>📻 Radio-Globus</h1>
     <div id="tagline">Alle Radiosender in einer App – von Thomas</div>
     <div id="count">Lade Sender …</div>
+    <div id="errBox"></div>
     <input id="search" type="search" placeholder="Stadt, Land oder Sender suchen …" autocomplete="off">
     <div class="row">
       <label><input type="checkbox" id="autoTune" checked> Automatisch einstellen beim Drehen</label>
@@ -235,12 +236,24 @@
   </div>
 </div>
 
-<div id="attr">Erdbild: <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA</a> · Grenzen/Städte: <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> · Sender: <a href="https://www.radio-browser.info" target="_blank" rel="noopener">radio-browser.info</a></div>
+<div id="attr">Grenzen/Städte: <a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> · Sender: <a href="https://www.radio-browser.info" target="_blank" rel="noopener">radio-browser.info</a></div>
 
 <audio id="audio" preload="none"></audio>
 
 <script>
 (() => {
+  // ---------- Technische Fehler sichtbar machen (hilft bei der Fehlersuche) ----------
+  function showError(msg) {
+    const el = document.getElementById('errBox');
+    if (!el) return;
+    el.textContent = '⚠️ Technischer Fehler: ' + String(msg).slice(0, 160);
+    el.style.display = 'block';
+    const pill = document.getElementById('menuPill');
+    if (pill) { pill.style.background = '#ffd6d6'; pill.textContent = '⚠️ Fehler – hier tippen'; }
+  }
+  addEventListener('error', e => showError(e.message || 'unbekannt'));
+  addEventListener('unhandledrejection', e => showError((e.reason && e.reason.message) || e.reason || 'unbekannt'));
+
   // ---------- Daten: Radio-Browser (freie, offene Datenbank) ----------
   const SERVERS = ['de1','de2','fi1','nl1','at1','all'].map(s => `https://${s}.api.radio-browser.info`);
   const PAGE = 10000, MAX = 50000;
@@ -580,7 +593,12 @@
     }).catch(() => {});
 
   const ctrl = globe.controls();
-  setTimeout(applyMode, 0);
+  // Schlichte schwarze Kugel: kein Satellitenbild, keine Lichter – nur Grenzen, Städtenamen und Sender
+  mode = 'night';
+  try { globe.globeMaterial().color.set('#06080f'); } catch (e) {}
+  globe.atmosphereColor('#5dffb0').atmosphereAltitude(0.15)
+    .labelColor(() => 'rgba(255,255,255,0.85)')
+    .polygonStrokeColor(() => 'rgba(255,255,255,0.35)');
   ctrl.autoRotate = true; ctrl.autoRotateSpeed = 0.35;
   ctrl.enableDamping = true;
   globe.pointOfView({ lat: 51, lng: 10, altitude: 2.2 }, 0); // Start über Deutschland
@@ -1125,10 +1143,10 @@
   $('langBtn').onclick = () => { renderLangs(); $('langModal').classList.add('open'); };
   $('langClose').onclick = () => $('langModal').classList.remove('open');
   $('langModal').onclick = e => { if (e.target.id === 'langModal') $('langModal').classList.remove('open'); };
-  $('modeBtn').onclick = () => { mode = mode === 'day' ? 'night' : 'day'; applyMode(); };
   $('genreClose').onclick = () => $('genreModal').classList.remove('open');
   $('genreModal').onclick = e => { if (e.target.id === 'genreModal') $('genreModal').classList.remove('open'); };
   openSharedLink();
+  setTimeout(() => { if (!stations.length) setStatus('Senderliste lädt noch … bitte warten oder Seite neu laden'); }, 25000);
   renderGenres();
   $('favBtn').textContent = `❤️ Favoriten (${favs.length})`;
   loadAll();
