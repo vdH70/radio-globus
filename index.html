@@ -28,7 +28,8 @@
   #vol { width:80px; accent-color:var(--acc); }
   /* Seitenleiste */
   #side { top:12px; left:12px; width:min(330px,calc(100% - 24px)); max-height:calc(100% - 130px); display:flex; flex-direction:column; overflow:hidden; }
-  #side header { padding:12px 14px 8px; }
+  #side header { padding:12px 14px 8px; flex:none; }
+  #list { min-height:60px; }
   #side h1 { font-size:17px; margin:0 0 2px; }
   #count { font-size:12px; opacity:.7; }
   #search { width:100%; margin-top:10px; padding:9px 11px; border-radius:10px; border:1px solid var(--line); background:#0d1220; color:inherit; font:inherit; }
@@ -43,8 +44,14 @@
   .item .m { font-size:11.5px; opacity:.6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .item > div { min-width:0; }
   #toggleSide { display:none; }
+  .heart { background:none; border:none; padding:4px 6px; font-size:20px; line-height:1; color:#8a93a6; flex:none; }
+  .heart:hover { background:none; transform:scale(1.15); }
+  .heart.on { color:#ff5a7a; }
+  .item { justify-content:space-between; }
+  .item > div { flex:1; }
+  #favBtn.on { background:#ffd6e0; color:#2a1720; }
   /* Genres: zwei Reihen, seitlich wischbar, Pastellfarben im Wechsel */
-  #genres { display:grid; grid-template-rows:repeat(2,auto); grid-auto-flow:column; gap:6px; overflow-x:auto; padding:4px 14px 10px; scrollbar-width:thin; -webkit-overflow-scrolling:touch; }
+  #genres { flex:none; display:grid; grid-template-rows:repeat(2,auto); grid-auto-flow:column; gap:6px; overflow-x:auto; padding:4px 14px 10px; scrollbar-width:thin; -webkit-overflow-scrolling:touch; }
   .g { white-space:nowrap; border:2px solid transparent; color:#1d2230; font-size:13.5px; padding:6px 11px; border-radius:999px; font-weight:550; }
   .g:hover { filter:brightness(1.05); }
   .g.on { border-color:#fff; box-shadow:0 0 0 2px #1d2230 inset; font-weight:750; }
@@ -64,6 +71,14 @@
     #player { bottom:22px; }
     #toggleSide { display:inline-block; float:right; padding:3px 9px; }
     #vol { display:none; }
+    #side { max-height:58%; }
+    #side header { padding:10px 12px 6px; }
+    #side h1 { font-size:16px; }
+    #search { margin-top:8px; padding:8px 10px; }
+    .row { margin-top:6px; flex-wrap:nowrap; }
+    .row button { padding:6px 9px; font-size:13.5px; white-space:nowrap; }
+    #player { bottom:24px; }
+    #attr { white-space:nowrap; }
   }
 </style>
 </head>
@@ -83,6 +98,7 @@
     </div>
     <div class="row">
       <button id="randomBtn">🎲 Zufall</button>
+      <button id="favBtn">❤️ Favoriten</button>
       <button id="spinBtn">🌍 Drehen</button>
     </div>
   </header>
@@ -99,6 +115,7 @@
     <div id="sStatus"></div>
   </div>
   <input id="vol" type="range" min="0" max="1" step="0.01" value="0.8" title="Lautstärke">
+  <button id="favPlayer" class="heart" title="Zu Favoriten hinzufügen">♡</button>
   <button id="playBtn" title="Play/Pause">▶</button>
 </div>
 
@@ -110,7 +127,7 @@
   </div>
 </div>
 
-<div id="attr">Erdbild: <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA Earth Observatory / GIBS</a> (Black Marble) · Sender: <a href="https://www.radio-browser.info" target="_blank" rel="noopener">radio-browser.info</a></div>
+<div id="attr">Erdbild: <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA GIBS</a> · Sender: <a href="https://www.radio-browser.info" target="_blank" rel="noopener">radio-browser.info</a></div>
 
 <audio id="audio" preload="none"></audio>
 
@@ -338,7 +355,8 @@
       img.src = s.fav;
     }
     globe.ringsData([{ lat: s.lat, lng: s.lng }]);
-    renderList();
+    if (showingFavs) showFavs(); else renderList();
+    updateFavPlayer();
     if (!started) return;
     setStatus('Verbinde …');
     audio.src = s.url;
@@ -370,8 +388,48 @@
   };
   $('vol').oninput = e => audio.volume = +e.target.value;
 
+  function updateFavPlayer() {
+    const h = $('favPlayer'), on = isFav(current);
+    h.textContent = on ? '♥' : '♡'; h.classList.toggle('on', on);
+  }
+  // ---------- Favoriten (nur auf diesem Gerät gespeichert) ----------
+  const FAV_KEY = 'radioGlobusFavoriten';
+  let favs = [];
+  try { favs = JSON.parse(localStorage.getItem(FAV_KEY)) || []; } catch (e) { favs = []; }
+  let showingFavs = false;
+  const isFav = s => s && favs.some(f => f.id === s.id);
+  function saveFavs() { try { localStorage.setItem(FAV_KEY, JSON.stringify(favs)); } catch (e) {} }
+  function toggleFav(s) {
+    if (!s) return;
+    if (isFav(s)) favs = favs.filter(f => f.id !== s.id);
+    else favs.unshift({ id: s.id, name: s.name, lat: s.lat, lng: s.lng, url: s.url, country: s.country, cc: s.cc,
+                        state: s.state, tags: s.tags, fav: s.fav, codec: s.codec, br: s.br, g: s.g });
+    saveFavs();
+    updateFavUI();
+  }
+  function updateFavUI() {
+    const h = $('favPlayer'), on = isFav(current);
+    h.textContent = on ? '♥' : '♡';
+    h.classList.toggle('on', on);
+    h.title = on ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen';
+    $('favBtn').textContent = `❤️ Favoriten (${favs.length})`;
+    $('favBtn').classList.toggle('on', showingFavs);
+    if (showingFavs) showFavs(); else renderList();
+  }
+  function showFavs() {
+    showingFavs = true;
+    $('favBtn').classList.add('on');
+    renderList(favs, favs.length ? `Meine Favoriten (${favs.length})` : 'Noch keine Favoriten – tippe beim Sender auf ♡');
+  }
+  $('favPlayer').onclick = () => toggleFav(current);
+  $('favBtn').onclick = () => {
+    if (showingFavs) { showingFavs = false; $('favBtn').classList.remove('on'); renderList(); }
+    else showFavs();
+  };
+
   // ---------- Liste ----------
   function renderList(items = group, title) {
+    if (items !== favs) { showingFavs = false; $('favBtn').classList.remove('on'); }
     $('listTitle').textContent = title || (items.length ? `Sender hier (${items.length})` : 'Sender hier');
     const list = $('list');
     list.innerHTML = '';
@@ -381,9 +439,20 @@
       el.innerHTML = `<div><div class="n"></div><div class="m"></div></div>`;
       el.querySelector('.n').textContent = s.name;
       el.querySelector('.m').textContent = place(s) + (s.br ? ` · ${s.br} kbit/s` : '');
+      const h = document.createElement('button');
+      h.className = 'heart' + (isFav(s) ? ' on' : '');
+      h.textContent = isFav(s) ? '♥' : '♡';
+      h.title = isFav(s) ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen';
+      h.onclick = e => { e.stopPropagation(); toggleFav(s); };
+      el.appendChild(h);
       el.onclick = () => {
-        if (items !== group) { flyTo(s, true); play(s, stationsNear(s.lat, s.lng, 50)); }
-        else play(s);
+        if (items !== group) {
+          flyTo(s, true);
+          const near = stationsNear(s.lat, s.lng, 50);
+          const keep = items === favs;
+          play(s, near.some(x => x.id === s.id) ? near : [s, ...near]);
+          if (keep) showFavs();
+        } else play(s);
       };
       list.appendChild(el);
     }
@@ -465,6 +534,7 @@
   };
 
   renderGenres();
+  $('favBtn').textContent = `❤️ Favoriten (${favs.length})`;
   loadAll();
 })();
 </script>
