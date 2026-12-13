@@ -12,8 +12,8 @@
   html,body { margin:0; height:100%; background:#000; color:#e8ecf3; font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
   #globe { position:fixed; inset:0; }
   /* Fadenkreuz in der Mitte */
-  #cross { position:fixed; left:50%; top:50%; width:46px; height:46px; margin:-23px 0 0 -23px; border:2px solid var(--acc); border-radius:50%; pointer-events:none; box-shadow:0 0 18px rgba(93,255,176,.45); transition:transform .2s; }
-  #cross::after { content:""; position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px 0 0 -3px; background:var(--acc); border-radius:50%; }
+  #cross { position:fixed; left:50%; top:50%; width:46px; height:46px; margin:-23px 0 0 -23px; border:3px solid #ff3b30; border-radius:50%; pointer-events:none; box-shadow:0 0 16px rgba(255,59,48,.55); transition:transform .2s; }
+  #cross::after { content:""; position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px 0 0 -3px; background:#ff3b30; border-radius:50%; }
   #cross.tuning { transform:scale(1.25); }
   /* Drei rote Pfeile zeigen in den Kreis, während Sender gesucht werden */
   #cross .arr { position:absolute; left:50%; top:50%; width:20px; height:30px; margin:-15px 0 0 -10px; opacity:0;
@@ -246,7 +246,7 @@
 <div id="start">
   <div class="box panel">
     <h2>🌍 Radio-Globus</h2>
-    <p>Dreh die Weltkugel und richte den grünen Kreis auf eine Stadt – der nächste Radiosender dort wird automatisch gespielt. Oder tipp direkt auf einen Ort.</p>
+    <p>Dreh die Weltkugel und richte den roten Kreis auf eine Stadt – der nächste Radiosender dort wird automatisch gespielt. Oder tipp direkt auf einen Ort.</p>
     <button id="startBtn">Radio einschalten</button>
   </div>
 </div>
