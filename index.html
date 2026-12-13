@@ -12,8 +12,8 @@
   html,body { margin:0; height:100%; background:#000; color:#e8ecf3; font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
   #globe { position:fixed; inset:0; }
   /* Fadenkreuz in der Mitte */
-  #cross { position:fixed; left:50%; top:50%; width:46px; height:46px; margin:-23px 0 0 -23px; border:2px solid var(--acc); border-radius:50%; pointer-events:none; box-shadow:0 0 18px rgba(93,255,176,.45); transition:transform .2s; }
-  #cross::after { content:""; position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px 0 0 -3px; background:var(--acc); border-radius:50%; }
+  #cross { position:fixed; left:50%; top:50%; width:46px; height:46px; margin:-23px 0 0 -23px; border:3px solid #ff3b30; border-radius:50%; pointer-events:none; box-shadow:0 0 16px rgba(255,59,48,.55); transition:transform .2s; }
+  #cross::after { content:""; position:absolute; left:50%; top:50%; width:6px; height:6px; margin:-3px 0 0 -3px; background:#ff3b30; border-radius:50%; }
   #cross.tuning { transform:scale(1.25); }
   /* Drei rote Pfeile zeigen in den Kreis, während Sender gesucht werden */
   #cross .arr { position:absolute; left:50%; top:50%; width:20px; height:30px; margin:-15px 0 0 -10px; opacity:0;
@@ -31,12 +31,15 @@
   #sStatus { color:var(--acc); opacity:.9; }
   button { font:inherit; color:inherit; background:#1b2233; border:1px solid var(--line); border-radius:10px; padding:8px 11px; cursor:pointer; }
   button:hover { background:#252e44; }
+  #shareBtn { width:40px; height:40px; border-radius:50%; background:#25d366; border:none; font-size:19px; padding:0; flex:none; display:none; }
+  #shareBtn.show { display:grid; place-items:center; }
+  #shareBtn:hover { background:#1ebe5a; }
   #playBtn { width:46px; height:46px; border-radius:50%; font-size:18px; background:var(--acc); color:#04140b; border:none; flex:none; }
   #vol { width:80px; accent-color:var(--acc); }
   /* Seitenleiste */
   #side { top:12px; left:12px; width:min(330px,calc(100% - 24px)); max-height:calc(100% - 130px); display:flex; flex-direction:column; overflow:hidden; }
   #side header { padding:12px 14px 8px; flex:none; }
-  #list { min-height:60px; }
+  #list { min-height:150px; flex:1 1 auto; overflow-y:auto; }
   #side h1 { font-size:17px; margin:0 0 2px; }
   #tagline { font-size:13px; font-weight:600; color:var(--acc); margin:-1px 0 3px; }
   #errBox { display:none; font-size:12px; color:#ffb4b4; background:rgba(255,80,80,.12); border-radius:8px; padding:6px 8px; margin-top:6px; }
@@ -127,13 +130,15 @@
     #player { bottom:22px; }
     #toggleSide { display:inline-block; float:right; padding:3px 9px; }
     #vol { display:none; }
-    #side { max-height:58%; }
+    #side { max-height:calc(100% - 128px); }
     #side header { padding:10px 12px 6px; }
     #side h1 { font-size:16px; }
     #search { margin-top:8px; padding:8px 10px; }
     .row { margin-top:6px; flex-wrap:wrap; }
     .row button { padding:6px 9px; font-size:13.5px; white-space:nowrap; }
-    #player { bottom:24px; }
+    #player { bottom:24px; gap:8px; padding:10px 10px; }
+    #logo { width:40px; height:40px; font-size:19px; }
+    #playBtn { width:44px; height:44px; }
     #attr { white-space:nowrap; }
   }
 </style>
@@ -176,6 +181,7 @@
     <div id="sStatus"></div>
   </div>
   <input id="vol" type="range" min="0" max="1" step="0.01" value="0.8" title="Lautstärke">
+  <button id="shareBtn" title="Diesen Sender per WhatsApp teilen">📲</button>
   <button id="clockBtn" class="heart" title="Timer & Wecker">⏰</button>
   <button id="favPlayer" class="heart" title="Zu Favoriten hinzufügen">♡</button>
   <button id="playBtn" title="Play/Pause">▶</button>
@@ -240,7 +246,7 @@
 <div id="start">
   <div class="box panel">
     <h2>🌍 Radio-Globus</h2>
-    <p>Dreh die Weltkugel und richte den grünen Kreis auf eine Stadt – der nächste Radiosender dort wird automatisch gespielt. Oder tipp direkt auf einen Ort.</p>
+    <p>Dreh die Weltkugel und richte den roten Kreis auf eine Stadt – der nächste Radiosender dort wird automatisch gespielt. Oder tipp direkt auf einen Ort.</p>
     <button id="startBtn">Radio einschalten</button>
   </div>
 </div>
@@ -669,6 +675,7 @@
       img.onload = () => { logo.textContent = ''; logo.style.backgroundImage = `url("${s.fav}")`; };
       img.src = s.fav;
     }
+    $('shareBtn').classList.add('show');
     globe.ringsData(s.geo !== false && s.lat != null ? [{ lat: s.lat, lng: s.lng }] : []);
     if (showingFavs) showFavs(); else if (showingShared) renderList(shared, sharedTitle); else if (!searchMode) renderList();
     updateFavPlayer();
@@ -728,7 +735,7 @@
     h.title = on ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen';
     $('favBtn').textContent = `❤️ Favoriten (${favs.length})`;
     $('favBtn').classList.toggle('on', showingFavs);
-    if (showingFavs) showFavs(); else renderList();
+    if (showingFavs) showFavs(); else renderList(lastItems || group, lastTitle);
   }
   // ---------- Per WhatsApp teilen ----------
   const BASE = location.origin + location.pathname;
@@ -752,6 +759,7 @@
     renderList(favs, favs.length ? `Meine Favoriten (${favs.length})` : 'Noch keine Favoriten – tippe beim Sender auf ♡');
   }
   $('favPlayer').onclick = () => toggleFav(current);
+  $('shareBtn').onclick = () => { if (current) shareStation(current); };
   $('favBtn').onclick = () => {
     if (showingFavs) { showingFavs = false; $('favBtn').classList.remove('on'); renderList(); }
     else showFavs();
@@ -1015,7 +1023,9 @@
     clearTimeout(hideTimer);  // Menü offen lassen, damit man die Liste sieht
   }
 
+  let lastItems = null, lastTitle;
   function renderList(items = group, title) {
+    lastItems = items; lastTitle = title;
     if (items !== favs) { showingFavs = false; $('favBtn').classList.remove('on'); }
     showingShared = items === shared;
     $('listTitle').textContent = title || (items.length ? `Sender hier (${items.length})` : 'Sender hier');
@@ -1135,7 +1145,7 @@
     clearTimeout(searchTimer);
     const q = e.target.value.trim().toLowerCase();
     searchTimer = setTimeout(async () => {
-      if (q.length < 2) { searchMode = false; renderList(); return; }
+      if (q.length < 2) { searchMode = false; if (!showingFavs && !showingShared) renderList(group); return; }
       searchMode = true;
       const local = active.filter(s =>
         s.name.toLowerCase().includes(q) || s.state.toLowerCase().includes(q) ||
